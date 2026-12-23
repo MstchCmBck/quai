@@ -1,7 +1,7 @@
 package main
 
-import "fmt"
+import "github.com/MstchCmBck/quai/cmd"
 
 func main() {
-	fmt.Println("quai - Next departures in Île-de-France")
+	cmd.Execute()
 }
