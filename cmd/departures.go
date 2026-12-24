@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 
+	"github.com/MstchCmBck/quai/config"
 	"github.com/spf13/cobra"
 )
 
@@ -20,14 +21,22 @@ var departuresCmd = &cobra.Command{
 			return fmt.Errorf("station is required. Use --station flag")
 		}
 
-		fmt.Printf("Fetching next departures for station: %q", station)
-		if direction != "" {
-			fmt.Printf(" towards direction: %q", direction)
+		storedAPIKey, err := config.New(config.TOMLMarshaler{}).GetApi()
+		if err != nil {
+			return fmt.Errorf("failed to load API key: %w", err)
 		}
-		fmt.Println()
+		if storedAPIKey == "" {
+			return fmt.Errorf("API key is not configured. Run 'quai init --api-key YOUR_API_KEY' first")
+		}
 
-		// TODO: integrate IDFM API client and station resolver in subsequent PRs / modules
-		fmt.Println("No departures data available yet (API client integration pending).")
+		fmt.Fprintf(cmd.OutOrStdout(), "Fetching next departures for station: %q", station)
+		if direction != "" {
+			fmt.Fprintf(cmd.OutOrStdout(), " towards direction: %q", direction)
+		}
+		fmt.Fprintln(cmd.OutOrStdout())
+
+		// TODO: use storedAPIKey with the IDFM API client and station resolver.
+		fmt.Fprintln(cmd.OutOrStdout(), "No departures data available yet (API client integration pending).")
 		return nil
 	},
 }
