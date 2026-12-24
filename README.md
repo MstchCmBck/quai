@@ -29,3 +29,18 @@ Generate shell completion scripts (e.g. for Zsh, Bash, Fish, or PowerShell):
 ```bash
 source <(quai completion zsh)
 ```
+
+## Configuration
+
+On Linux, `quai` stores its TOML configuration in `~/.config/quai/config.toml`. The configuration contains the Île-de-France Mobilité API key and saved trips. Each trip has an alias for later identification, a starting station, and a direction label:
+
+```toml
+api_key = "replace-me"
+
+[[trips]]
+alias = "morning trip to work"
+start_station = "Gare de Lyon"
+direction = "Melun"
+```
+
+The config directory is created with owner-only permissions (`0700`), and the config file is written with owner-only permissions (`0600`). Do not commit real API keys.

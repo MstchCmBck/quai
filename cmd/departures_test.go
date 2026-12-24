@@ -2,16 +2,13 @@ package cmd
 
 import (
 	"testing"
+
+	"github.com/MstchCmBck/quai/config"
 )
 
 func TestDeparturesCmd_MissingStation(t *testing.T) {
-	// Reset package-level variables and flags
-	station = ""
-	direction = ""
-	_ = departuresCmd.Flags().Set("station", "")
-	_ = departuresCmd.Flags().Set("direction", "")
+	setDeparturesFlags(t, "", "")
 
-	departuresCmd.SetArgs([]string{})
 	err := departuresCmd.RunE(departuresCmd, []string{})
 	if err == nil {
 		t.Fatalf("expected error when station is missing, got nil")
@@ -23,31 +20,58 @@ func TestDeparturesCmd_MissingStation(t *testing.T) {
 	}
 }
 
-func TestDeparturesCmd_WithStation(t *testing.T) {
-	// Reset package-level variables and flags
-	station = ""
-	direction = ""
-	_ = departuresCmd.Flags().Set("station", "Châtelet")
-	_ = departuresCmd.Flags().Set("direction", "")
-	station = "Châtelet" // ensure package variable matches if bound or manually set
+func TestDeparturesCmd_RequiresAPIKey(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	setDeparturesFlags(t, "Châtelet", "")
 
-	departuresCmd.SetArgs([]string{"--station", "Châtelet"})
 	err := departuresCmd.RunE(departuresCmd, []string{})
-	if err != nil {
+	if err == nil {
+		t.Fatalf("expected error when API key is missing, got nil")
+	}
+
+	expectedErr := "API key is not configured. Run 'quai init --api-key YOUR_API_KEY' first"
+	if err.Error() != expectedErr {
+		t.Fatalf("expected error %q, got %q", expectedErr, err.Error())
+	}
+}
+
+func TestDeparturesCmd_WithStation(t *testing.T) {
+	seedDeparturesConfig(t, "test-api-key")
+	setDeparturesFlags(t, "Châtelet", "")
+
+	if err := departuresCmd.RunE(departuresCmd, []string{}); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
 
 func TestDeparturesCmd_WithStationAndDirection(t *testing.T) {
-	// Reset package-level variables and flags
-	station = "Gare de Lyon"
-	direction = "La Défense"
-	_ = departuresCmd.Flags().Set("station", "Gare de Lyon")
-	_ = departuresCmd.Flags().Set("direction", "La Défense")
+	seedDeparturesConfig(t, "test-api-key")
+	setDeparturesFlags(t, "Gare de Lyon", "La Défense")
 
-	departuresCmd.SetArgs([]string{"--station", "Gare de Lyon", "--direction", "La Défense"})
-	err := departuresCmd.RunE(departuresCmd, []string{})
-	if err != nil {
+	if err := departuresCmd.RunE(departuresCmd, []string{}); err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func setDeparturesFlags(t *testing.T, stationName, directionName string) {
+	t.Helper()
+
+	station = stationName
+	direction = directionName
+	if err := departuresCmd.Flags().Set("station", stationName); err != nil {
+		t.Fatalf("failed to set station flag: %v", err)
+	}
+	if err := departuresCmd.Flags().Set("direction", directionName); err != nil {
+		t.Fatalf("failed to set direction flag: %v", err)
+	}
+}
+
+func seedDeparturesConfig(t *testing.T, apiKey string) {
+	t.Helper()
+
+	t.Setenv("HOME", t.TempDir())
+	store := config.NewFileStore(config.TOMLMarshaler{})
+	if err := store.Save(&config.Config{APIKey: apiKey}); err != nil {
+		t.Fatalf("failed to seed config: %v", err)
 	}
 }
