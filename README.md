@@ -39,16 +39,37 @@ The line/stop join uses the real-time perimeter dataset's `line` and `siri_stopp
 The live disambiguation request requires the configured API key and network access. It resolves the physical StopPoint only; departure-time retrieval is not yet implemented.
 
 ### 2. Check Departures
-Query next departures for a station and optional direction:
+Query next departures for an IDFM stop and optional direction label:
 ```bash
-quai departures --station "Gare de Lyon" --direction "Nord"
+quai departures --station "STIF:StopArea:SP:42587:" --direction "Nord"
 ```
+
+The CLI currently accepts an IDFM `MonitoringRef` (for example,
+`STIF:StopArea:SP:42587:` or `STIF:StopPoint:Q:39807:`). Station-name
+resolution is handled separately from the API client.
 
 ### 3. Shell Autocompletion
 Generate shell completion scripts (e.g. for Zsh, Bash, Fish, or PowerShell):
 ```bash
 source <(quai completion zsh)
 ```
+
+## IDFM API client
+
+The `idfm` package provides access to the **IVTR Requête Unitaire**
+stop-monitoring endpoint. It sends the configured key in the `apikey` HTTP
+header and requires an IDFM `MonitoringRef` (for example,
+`STIF:StopArea:SP:42587:`), rather than a station name:
+
+```go
+client := idfm.NewClient(apiKey)
+departures, err := client.GetDepartures(ctx, "STIF:StopArea:SP:42587:")
+```
+
+An optional IDFM `LineRef` can be supplied as the third argument to restrict the
+response to one line. The CLI's `--direction` option instead filters the returned
+direction or destination labels locally. Station-name resolution and caching are
+handled separately from this API client. Do not commit or log real API keys.
 
 ## Configuration
 
