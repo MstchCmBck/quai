@@ -11,13 +11,13 @@ import (
 var apiKey string
 
 // fetchStationReferential is replaceable in tests so init never needs a live
-// network connection.
+// network connection. It fetches both the station and line referentials.
 var fetchStationReferential = stationref.FetchAndCache
 
 var initCmd = &cobra.Command{
 	Use:   "init",
 	Short: "Initialize quai configuration and store API key",
-	Long:  `Initialize quai by providing your Île-de-France Mobilités API key. The key is stored locally in ~/.config/quai/config.toml. The station and line referentials are cached in ~/.local/cache/quai/stations.json.`,
+	Long:  `Initialize quai by providing your Île-de-France Mobilités API key. The key is stored locally in ~/.config/quai/config.toml. The station and line referentials are cached below ~/.local/cache/quai/.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if apiKey == "" {
 			return fmt.Errorf("API key is required. Use --api-key flag")
@@ -34,7 +34,7 @@ var initCmd = &cobra.Command{
 		}
 
 		if err := fetchStationReferential(cmd.Context(), nil); err != nil {
-			return fmt.Errorf("configuration saved, but failed to cache station referential: %w", err)
+			return fmt.Errorf("configuration saved, but failed to cache station referential and line referential: %w", err)
 		}
 		cache, err := stationref.NewCache()
 		if err != nil {
