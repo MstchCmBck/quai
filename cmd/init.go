@@ -17,7 +17,7 @@ var fetchStationReferential = stationref.FetchAndCache
 var initCmd = &cobra.Command{
 	Use:   "init",
 	Short: "Initialize quai configuration and store API key",
-	Long:  `Initialize quai by providing your Île-de-France Mobilités API key. The key is stored locally in ~/.config/quai/config.toml. The station referential is cached in ~/.local/cache/quai/stations.json.`,
+	Long:  `Initialize quai by providing your Île-de-France Mobilités API key. The key is stored locally in ~/.config/quai/config.toml. The station and line referentials are cached in ~/.local/cache/quai/stations.json.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if apiKey == "" {
 			return fmt.Errorf("API key is required. Use --api-key flag")
