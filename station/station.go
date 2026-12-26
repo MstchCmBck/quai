@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -147,7 +148,10 @@ func FetchAndCache(ctx context.Context, client *http.Client) error {
 	}
 
 	fetcher := Fetcher{Client: client, URL: DatasetURL, LineURL: LineDatasetURL, Cache: cache}
-	return fetcher.FetchAndCache(ctx)
+	if err := fetcher.FetchAndCache(ctx); err != nil {
+		return err
+	}
+	return FetchLinesAndCache(ctx, client)
 }
 
 // FetchAndCache downloads the configured referential into the configured cache.
@@ -236,10 +240,8 @@ func attachLineRefs(stations []Station, records []lineStopRecord) {
 }
 
 func addLineRef(station *Station, lineRef string) {
-	for _, existing := range station.LineRefs {
-		if existing == lineRef {
-			return
-		}
+	if slices.Contains(station.LineRefs, lineRef) {
+		return
 	}
 	station.LineRefs = append(station.LineRefs, lineRef)
 }
@@ -375,12 +377,7 @@ func resolveStationCandidates(stations []Station, name string) (string, error) {
 }
 
 func hasLineRef(station Station, lineRef string) bool {
-	for _, existing := range station.LineRefs {
-		if existing == lineRef {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(station.LineRefs, lineRef)
 }
 
 // normalizeStationName produces a comparable station-name key. NFD separates

@@ -33,19 +33,20 @@ var departuresCmd = &cobra.Command{
 			return fmt.Errorf("API key is not configured. Run 'quai init --api-key YOUR_API_KEY' first")
 		}
 
-		resolvedStation, err := resolveDepartureStation(station, direction)
+		resolution, err := resolveDeparture(station, direction)
 		if err != nil {
 			return err
 		}
 
-		fmt.Fprintf(cmd.OutOrStdout(), "Resolved station %q to %s\n", station, resolvedStation)
+		fmt.Fprintf(cmd.OutOrStdout(), "Resolved station %q to %s\n", station, resolution.stationID)
 		fmt.Fprintf(cmd.OutOrStdout(), "Fetching next departures for station: %q", station)
-		if direction != "" {
-			if _, ok := stationref.ParseLineRef(direction); ok {
-				fmt.Fprintf(cmd.OutOrStdout(), " for line: %q", direction)
-			} else {
-				fmt.Fprintf(cmd.OutOrStdout(), " towards direction: %q", direction)
+		if resolution.lineRef != "" {
+			fmt.Fprintf(cmd.OutOrStdout(), " for line: %q", resolution.lineRef)
+			if resolution.destination != "" {
+				fmt.Fprintf(cmd.OutOrStdout(), " towards direction: %q", resolution.destination)
 			}
+		} else if direction != "" {
+			fmt.Fprintf(cmd.OutOrStdout(), " towards direction: %q", direction)
 		}
 		fmt.Fprintln(cmd.OutOrStdout())
 
@@ -55,39 +56,108 @@ var departuresCmd = &cobra.Command{
 	},
 }
 
-func resolveDepartureStation(value, lineRef string) (string, error) {
+type departureResolution struct {
+	stationID   string
+	lineRef     string
+	destination string
+}
+
+func resolveDeparture(value, direction string) (departureResolution, error) {
+	resolution := departureResolution{}
+	linePart, destination := stationref.ParseDirection(direction)
+
+	if direction != "" {
+		if canonical, ok := stationref.ParseLineRef(linePart); ok {
+			resolution.lineRef = canonical
+			resolution.destination = destination
+		} else if strings.HasPrefix(linePart, "STIF:Line::") || strings.HasPrefix(linePart, "IDFM:") {
+			return resolution, fmt.Errorf("invalid line reference %q", linePart)
+		} else {
+			lineLike := isLineLikeDirection(linePart)
+			lines, linesErr := loadLineReferential()
+			if linesErr == nil {
+				canonical, err := stationref.ResolveLineRef(lines, linePart)
+				if err == nil {
+					resolution.lineRef = canonical
+					resolution.destination = destination
+				} else if !errors.Is(err, stationref.ErrLineNotFound) || lineLike {
+					return resolution, fmt.Errorf("failed to resolve direction: %w", err)
+				}
+			} else if lineLike {
+				return resolution, linesErr
+			}
+		}
+	}
+
 	if strings.HasPrefix(value, "STIF:StopPoint:Q:") {
-		return value, nil
+		resolution.stationID = value
+		return resolution, nil
 	}
 
 	cache, err := stationref.NewCache()
 	if err != nil {
-		return "", fmt.Errorf("failed to resolve station cache path: %w", err)
+		return resolution, fmt.Errorf("failed to resolve station cache path: %w", err)
 	}
 	stations, err := cache.Load()
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return "", fmt.Errorf("station referential is not cached; run 'quai init --api-key YOUR_API_KEY' first")
+			return resolution, fmt.Errorf("station referential is not cached; run 'quai init --api-key YOUR_API_KEY' first")
 		}
-		return "", fmt.Errorf("failed to load station referential: %w", err)
+		return resolution, fmt.Errorf("failed to load station referential: %w", err)
 	}
 
-	if canonicalLineRef, ok := stationref.ParseLineRef(lineRef); ok {
-		resolved, err := stationref.ResolveStationNameForLine(stations, value, canonicalLineRef)
+	if resolution.lineRef != "" {
+		resolved, err := stationref.ResolveStationNameForLine(stations, value, resolution.lineRef)
 		if err != nil {
-			return "", fmt.Errorf("failed to resolve station: %w", err)
+			return resolution, fmt.Errorf("failed to resolve station: %w", err)
 		}
-		return resolved, nil
-	}
-	if strings.HasPrefix(lineRef, "STIF:Line::") || strings.HasPrefix(lineRef, "IDFM:") {
-		return "", fmt.Errorf("invalid line reference %q", lineRef)
+		resolution.stationID = resolved
+		return resolution, nil
 	}
 
 	resolved, err := stationref.ResolveStationName(stations, value)
 	if err != nil {
-		return "", fmt.Errorf("failed to resolve station: %w", err)
+		return resolution, fmt.Errorf("failed to resolve station: %w", err)
 	}
-	return resolved, nil
+	resolution.stationID = resolved
+	return resolution, nil
+}
+
+func loadLineReferential() ([]stationref.Line, error) {
+	cache, err := stationref.NewLineCache()
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve line cache path: %w", err)
+	}
+	lines, err := cache.Load()
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("line referential is not cached; run 'quai init --api-key YOUR_API_KEY' first")
+		}
+		return nil, fmt.Errorf("failed to load line referential: %w", err)
+	}
+	return lines, nil
+}
+
+func isLineLikeDirection(value string) bool {
+	linePart, _ := stationref.ParseDirection(value)
+	if linePart != strings.TrimSpace(value) {
+		return true
+	}
+	lower := strings.ToLower(linePart)
+	for _, token := range []string{"rer", "metro", "métro", "tram", "bus", "ligne", "train", "transilien", "ter"} {
+		if strings.Contains(lower, token) {
+			return true
+		}
+	}
+	return false
+}
+
+func resolveDepartureStation(value, lineRef string) (string, error) {
+	resolution, err := resolveDeparture(value, lineRef)
+	if err != nil {
+		return "", err
+	}
+	return resolution.stationID, nil
 }
 
 func completeStationNames(_ *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
@@ -107,7 +177,7 @@ func completeStationNames(_ *cobra.Command, _ []string, toComplete string) ([]st
 
 func init() {
 	departuresCmd.Flags().StringVarP(&station, "station", "s", "", "Departure station name or PRIM Stop Point ID (required)")
-	departuresCmd.Flags().StringVarP(&direction, "direction", "d", "", "Target direction or LineRef (optional; LineRef disambiguates stops)")
+	departuresCmd.Flags().StringVarP(&direction, "direction", "d", "", "Target direction, line name, or LineRef (optional)")
 	_ = departuresCmd.MarkFlagRequired("station")
 	_ = departuresCmd.RegisterFlagCompletionFunc("station", completeStationNames)
 	_ = departuresCmd.RegisterFlagCompletionFunc("direction", completeStationNames)
