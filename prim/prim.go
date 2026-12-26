@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -106,12 +107,82 @@ func NewClient(apiKey string) *Client {
 	return &Client{APIKey: apiKey}
 }
 
+// withAPIKeyRedirectProtection returns a shallow client copy that does not
+// forward the API key to a different host or scheme. It retains the standard
+// redirect limit when the caller did not provide a CheckRedirect function.
+func withAPIKeyRedirectProtection(client *http.Client) *http.Client {
+	if client == nil {
+		client = &http.Client{Timeout: 30 * time.Second}
+	}
+	configured := *client
+	checkRedirect := configured.CheckRedirect
+	apiKeyAllowed := true
+	configured.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		stripAPIKey := false
+		if len(via) > 0 {
+			previous := via[len(via)-1]
+			if req.URL.Host != via[0].URL.Host || req.URL.Scheme != via[0].URL.Scheme ||
+				req.URL.Host != previous.URL.Host || req.URL.Scheme != previous.URL.Scheme {
+				apiKeyAllowed = false
+			}
+			stripAPIKey = !apiKeyAllowed
+		}
+		if stripAPIKey {
+			req.Header.Del("apikey")
+		}
+		if checkRedirect != nil {
+			if err := checkRedirect(req, via); err != nil {
+				return err
+			}
+		} else if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		// net/http copies initial headers on every redirect; do not let a
+		// callback or a later hop restore the key after a cross-origin redirect.
+		if stripAPIKey {
+			req.Header.Del("apikey")
+		}
+		return nil
+	}
+	return &configured
+}
+
+// siriCollection accepts either one SIRI object or an array of objects.
+type siriCollection[T any] []T
+
+func (c *siriCollection[T]) UnmarshalJSON(data []byte) error {
+	data = bytes.TrimSpace(data)
+	if len(data) == 0 {
+		return fmt.Errorf("empty SIRI collection")
+	}
+	if bytes.Equal(data, []byte("null")) {
+		*c = nil
+		return nil
+	}
+	if data[0] == '[' {
+		var values []T
+		if err := json.Unmarshal(data, &values); err != nil {
+			return err
+		}
+		*c = values
+		return nil
+	}
+	var value T
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*c = siriCollection[T]{value}
+	return nil
+}
+
+type stopMonitoringDelivery struct {
+	MonitoredStopVisit siriCollection[Visit] `json:"MonitoredStopVisit"`
+}
+
 type stopMonitoringResponse struct {
 	Siri struct {
 		ServiceDelivery struct {
-			StopMonitoringDelivery []struct {
-				MonitoredStopVisit []Visit `json:"MonitoredStopVisit"`
-			} `json:"StopMonitoringDelivery"`
+			StopMonitoringDelivery siriCollection[stopMonitoringDelivery] `json:"StopMonitoringDelivery"`
 		} `json:"ServiceDelivery"`
 	} `json:"Siri"`
 }
@@ -230,9 +301,9 @@ func (c *Client) ResolveStopPoint(ctx context.Context, monitoringRefs []string, 
 
 func (c *Client) httpClient() *http.Client {
 	if c != nil && c.Client != nil {
-		return c.Client
+		return withAPIKeyRedirectProtection(c.Client)
 	}
-	return &http.Client{Timeout: 30 * time.Second}
+	return withAPIKeyRedirectProtection(nil)
 }
 
 func (c *Client) apiKey() string {
