@@ -51,6 +51,44 @@ func TestFileStoreSaveAndLoad(t *testing.T) {
 	assertPermissions(t, filepath.Dir(path), 0o700)
 }
 
+func TestFileStoreSaveReplacesSymlinkWithoutWritingTarget(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	store := NewFileStore(TOMLMarshaler{})
+	path, err := store.Path()
+	if err != nil {
+		t.Fatalf("Path() error = %v", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatalf("create config directory: %v", err)
+	}
+	outside := filepath.Join(t.TempDir(), "outside.toml")
+	const original = "api_key = \"old\"\n"
+	if err := os.WriteFile(outside, []byte(original), 0o600); err != nil {
+		t.Fatalf("write symlink target: %v", err)
+	}
+	if err := os.Symlink(outside, path); err != nil {
+		t.Fatalf("create config symlink: %v", err)
+	}
+
+	if err := store.Save(&Config{APIKey: "new"}); err != nil {
+		t.Fatalf("Save() error = %v", err)
+	}
+	contents, err := os.ReadFile(outside)
+	if err != nil {
+		t.Fatalf("read symlink target: %v", err)
+	}
+	if string(contents) != original {
+		t.Fatalf("symlink target was modified: %q", contents)
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		t.Fatalf("Lstat() error = %v", err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		t.Fatal("config path is still a symlink after Save()")
+	}
+}
+
 func TestFileStoreLoadMissingFileReturnsEmptyConfig(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 
