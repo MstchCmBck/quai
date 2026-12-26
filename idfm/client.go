@@ -48,6 +48,46 @@ func NewClient(apiKey string, httpClients ...*http.Client) *Client {
 	}
 }
 
+// withAPIKeyRedirectProtection returns a shallow client copy that does not
+// forward the API key to a different host or scheme. It retains the standard
+// redirect limit when the caller did not provide a CheckRedirect function.
+func withAPIKeyRedirectProtection(client *http.Client) *http.Client {
+	if client == nil {
+		client = &http.Client{Timeout: defaultHTTPTimeout}
+	}
+	configured := *client
+	checkRedirect := configured.CheckRedirect
+	apiKeyAllowed := true
+	configured.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		stripAPIKey := false
+		if len(via) > 0 {
+			previous := via[len(via)-1]
+			if req.URL.Host != via[0].URL.Host || req.URL.Scheme != via[0].URL.Scheme ||
+				req.URL.Host != previous.URL.Host || req.URL.Scheme != previous.URL.Scheme {
+				apiKeyAllowed = false
+			}
+			stripAPIKey = !apiKeyAllowed
+		}
+		if stripAPIKey {
+			req.Header.Del("apikey")
+		}
+		if checkRedirect != nil {
+			if err := checkRedirect(req, via); err != nil {
+				return err
+			}
+		} else if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		// net/http copies initial headers on every redirect; do not let a
+		// callback or a later hop restore the key after a cross-origin redirect.
+		if stripAPIKey {
+			req.Header.Del("apikey")
+		}
+		return nil
+	}
+	return &configured
+}
+
 // GetDepartures returns the next departures for monitoringRef. The optional
 // lineRef restricts the response to one IDFM line reference.
 func (c *Client) GetDepartures(ctx context.Context, monitoringRef string, lineRef ...string) ([]Departure, error) {
@@ -111,10 +151,7 @@ func (c *Client) StopMonitoring(ctx context.Context, monitoringRef string, lineR
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("apikey", strings.TrimSpace(c.APIKey))
 
-	httpClient := c.HTTPClient
-	if httpClient == nil {
-		httpClient = &http.Client{Timeout: defaultHTTPTimeout}
-	}
+	httpClient := withAPIKeyRedirectProtection(c.HTTPClient)
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("IDFM stop monitoring request: %w", err)

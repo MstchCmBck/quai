@@ -120,7 +120,7 @@ func TestStopMonitoringServiceErrors(t *testing.T) {
 
 func TestStopMonitoringRejectsInvalidRequestAndResponse(t *testing.T) {
 	client := NewClient("secret-key")
-	if _, err := client.StopMonitoring(context.TODO(), "ref"); err == nil {
+	if _, err := client.StopMonitoring(nil, "ref"); err == nil {
 		t.Fatal("StopMonitoring() with nil context returned no error")
 	}
 	client.BaseURL = "://invalid"
