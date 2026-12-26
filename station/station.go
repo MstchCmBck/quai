@@ -303,16 +303,25 @@ func StationCandidatesForLine(stations []Station, name, lineRef string) ([]Stati
 	}
 
 	byID := make(map[string]Station)
+	conflictingZoneIDs := make(map[string]struct{})
 	for _, station := range stations {
 		if station.ID == "" || normalizeStationName(station.Name) != normalizedName || !hasLineRef(station, canonicalLineRef) {
 			continue
 		}
 		id := station.StopPointID()
+		if _, conflicted := conflictingZoneIDs[id]; conflicted {
+			continue
+		}
 		if existing, ok := byID[id]; ok {
 			// Duplicate referential rows can carry complementary zone data.
 			if existing.ZoneID == "" && station.ZoneID != "" {
 				existing.ZoneID = station.ZoneID
 				byID[id] = existing
+			} else if existing.ZoneID != "" && station.ZoneID != "" && normalizedZoneID(existing.ZoneID) != normalizedZoneID(station.ZoneID) {
+				// Do not let the shared-StopArea fast path hide ambiguous zones.
+				existing.ZoneID = ""
+				byID[id] = existing
+				conflictingZoneIDs[id] = struct{}{}
 			}
 			continue
 		}
@@ -407,6 +416,18 @@ func resolveStationCandidates(stations []Station, name string) (string, error) {
 		return id, nil
 	}
 	return "", fmt.Errorf("station %q not found", name)
+}
+
+// normalizedZoneID returns the comparison form for bare StopArea IDs and
+// SP-prefixed monitoring references.
+func normalizedZoneID(zoneID string) string {
+	const stopAreaPrefix = "STIF:StopArea:SP:"
+
+	zoneID = strings.TrimSpace(zoneID)
+	if strings.HasPrefix(zoneID, stopAreaPrefix) {
+		zoneID = strings.TrimPrefix(zoneID, stopAreaPrefix)
+	}
+	return strings.Trim(zoneID, ":")
 }
 
 func hasLineRef(station Station, lineRef string) bool {

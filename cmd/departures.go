@@ -172,6 +172,10 @@ func resolveDepartureWithOptions(ctx context.Context, value, direction, lineValu
 			resolution.stationID = candidates[0].StopPointID()
 			return resolution, nil
 		}
+		if sharedStopArea := sharedStopAreaForCandidates(candidates); sharedStopArea != "" {
+			resolution.stationID = sharedStopArea
+			return resolution, nil
+		}
 
 		candidateIDs := stopPointCandidateIDs(candidates)
 		if resolution.destination == "" {
@@ -270,6 +274,37 @@ func stopPointCandidateIDs(candidates []stationref.Station) []string {
 	}
 	sort.Strings(ids)
 	return ids
+}
+
+// sharedStopAreaForCandidates returns the common StopArea only when every
+// candidate has a non-empty ZoneID that normalizes to the same monitoring ref.
+func sharedStopAreaForCandidates(candidates []stationref.Station) string {
+	const stopAreaPrefix = "STIF:StopArea:SP:"
+
+	var shared string
+	for _, candidate := range candidates {
+		zoneID := strings.TrimSpace(candidate.ZoneID)
+		if zoneID == "" {
+			return ""
+		}
+		if strings.HasPrefix(zoneID, stopAreaPrefix) {
+			zoneID = strings.TrimPrefix(zoneID, stopAreaPrefix)
+		} else if strings.HasPrefix(zoneID, "STIF:StopArea:") {
+			return ""
+		}
+		zoneID = strings.Trim(zoneID, ":")
+		if zoneID == "" {
+			return ""
+		}
+
+		ref := stopAreaPrefix + zoneID + ":"
+		if shared == "" {
+			shared = ref
+		} else if shared != ref {
+			return ""
+		}
+	}
+	return shared
 }
 
 func monitoringRefsForCandidates(candidates []stationref.Station) []string {
