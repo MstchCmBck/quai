@@ -232,11 +232,21 @@ func ResolveLineRefForStation(lines []Line, stations []Station, stationValue, qu
 	allowed := make(map[string]struct{})
 	normalizedStation := normalizeStationName(stationValue)
 	isPRIM := strings.HasPrefix(stationValue, "STIF:StopPoint:Q:")
+	isStopArea := strings.HasPrefix(stationValue, "STIF:StopArea:SP:")
+	stopAreaID := ""
+	if isStopArea {
+		stopAreaID = normalizedZoneID(stationValue)
+	}
 	for _, station := range stations {
 		if station.ID == "" {
 			continue
 		}
-		if isPRIM {
+		if isStopArea {
+			// A StopArea monitoring ref joins to cached stops through ZoneID.
+			if stopAreaID == "" || normalizedZoneID(station.ZoneID) != stopAreaID {
+				continue
+			}
+		} else if isPRIM {
 			if station.StopPointID() != stationValue {
 				continue
 			}

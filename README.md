@@ -34,21 +34,54 @@ The resolver uses the cached line referential, and short names such as `D` are d
 
 For compatibility, when `--line` is omitted, `--direction` also accepts the legacy combined form `RER D - Goussainville` and direct LineRefs. An explicit `--line` takes precedence; in that case `--direction` is always treated as the literal destination.
 
-The line/stop join uses the real-time perimeter dataset's `line` and `siri_stoppointref` fields, which directly provide PRIM Q StopPoint identifiers. Exactly one cached StopPoint candidate is returned without a live request. When multiple candidates remain and a destination is supplied, quai queries the live PRIM **StopMonitoring** API using the candidates' ZoneIDs (falling back to StopPoint IDs when no ZoneID exists) and selects only a unique line-and-destination match. It never chooses the first candidate. A missing destination, no live match, or multiple live matches produces an error listing the relevant candidate IDs. Pass a full ID such as `--station "STIF:StopPoint:Q:473921:"` to select a specific stop. Ordinary direction labels such as `La Défense` or `Nord` remain supported when they do not resolve to a line.
+The line/stop join uses the real-time perimeter dataset's `line` and `siri_stoppointref` fields, which directly provide PRIM Q StopPoint identifiers. Exactly one cached StopPoint candidate is returned without a live request. When multiple candidates have non-empty ZoneIDs that all normalize to the same StopArea, named station+line resolution prefers that shared StopArea monitoring ref (for example, `STIF:StopArea:SP:47684:` for Montgeron - Crosne) without requiring a destination or querying PRIM. This allows the Montgeron - Crosne example above to resolve even when `Goussainville` is not the train terminus.
 
-The live disambiguation request requires the configured API key and network access. It resolves the physical StopPoint only; departure-time retrieval is not yet implemented.
+When candidates do not share a StopArea and a destination is supplied, quai queries the live PRIM **StopMonitoring** API using the candidates' ZoneIDs (falling back to StopPoint IDs when no ZoneID exists) and selects only a unique line-and-destination match. A missing destination, no live match, or multiple live matches produces an error listing the relevant candidate IDs. It never chooses the first candidate. Pass a full ID such as `--station "STIF:StopPoint:Q:473921:"` to select a specific quay; explicit StopPoint and StopArea monitoring refs bypass named-station resolution. Ordinary direction labels such as `La Défense` or `Nord` remain supported when they do not resolve to a line.
+
+Live disambiguation requires the configured API key and network access and is used only for candidates without a shared StopArea. It resolves the physical StopPoint only.
 
 ### 2. Check Departures
-Query next departures for a station and optional direction:
+Query next departures for an IDFM stop and optional direction label:
 ```bash
-quai departures --station "Gare de Lyon" --direction "Nord"
+quai departures --station "STIF:StopArea:SP:42587:" --direction "Nord"
 ```
+
+The CLI accepts an IDFM `MonitoringRef` (for example,
+`STIF:StopArea:SP:42587:` or `STIF:StopPoint:Q:39807:`) as well as a cached
+station name. Direct StopArea and StopPoint monitoring refs bypass named-station
+resolution. The command resolves the station and optional line before querying
+the IDFM stop-monitoring API.
+
+`--line` restricts the API request to the resolved LineRef. Direction filtering
+is case-insensitive and matches both direction and destination labels. With an
+explicit `--line`, `--direction` is treated as the literal destination; without
+it, legacy combined line + destination syntax is parsed by the resolver. Each
+row shows the line name or LineRef, destination/direction, expected or aimed
+time, and departure platform/status when available. An empty result, including
+one produced by direction filtering, prints `No departures found.`
 
 ### 3. Shell Autocompletion
 Generate shell completion scripts (e.g. for Zsh, Bash, Fish, or PowerShell):
 ```bash
 source <(quai completion zsh)
 ```
+
+## IDFM API client
+
+The `idfm` package provides access to the **IVTR Requête Unitaire**
+stop-monitoring endpoint. It sends the configured key in the `apikey` HTTP
+header and requires an IDFM `MonitoringRef` (for example,
+`STIF:StopArea:SP:42587:`), rather than a station name:
+
+```go
+client := idfm.NewClient(apiKey)
+departures, err := client.GetDepartures(ctx, "STIF:StopArea:SP:42587:")
+```
+
+An optional IDFM `LineRef` can be supplied as the third argument to restrict the
+response to one line. The CLI's `--direction` option instead filters the returned
+direction or destination labels locally. The CLI performs station resolution
+using the cache before calling this client. Do not commit or log real API keys.
 
 ## Configuration
 

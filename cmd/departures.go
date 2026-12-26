@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/MstchCmBck/quai/config"
+	"github.com/MstchCmBck/quai/idfm"
 	"github.com/MstchCmBck/quai/prim"
 	stationref "github.com/MstchCmBck/quai/station"
 	"github.com/spf13/cobra"
@@ -29,6 +32,16 @@ type stopPointResolver interface {
 
 var newPRIMResolver = func(apiKey string) stopPointResolver {
 	return prim.NewClient(apiKey)
+}
+
+// fetchDepartures is replaceable in tests so command tests never need a live
+// IDFM connection. An empty lineRef leaves the API request unfiltered by line.
+var fetchDepartures = func(ctx context.Context, apiKey, monitoringRef, lineRef string) ([]idfm.Departure, error) {
+	client := idfm.NewClient(apiKey)
+	if lineRef != "" {
+		return client.GetDepartures(ctx, monitoringRef, lineRef)
+	}
+	return client.GetDepartures(ctx, monitoringRef)
 }
 
 var departuresCmd = &cobra.Command{
@@ -65,7 +78,24 @@ var departuresCmd = &cobra.Command{
 		}
 		fmt.Fprintln(cmd.OutOrStdout())
 
-		fmt.Fprintln(cmd.OutOrStdout(), "No departures data available yet (API client integration pending).")
+		departures, err := fetchDepartures(cmd.Context(), storedAPIKey, resolution.stationID, resolution.lineRef)
+		if err != nil {
+			return fmt.Errorf("failed to fetch departures: %w", err)
+		}
+
+		// An explicit line makes direction a literal destination. Without an
+		// explicit line, a resolved line means direction used the legacy
+		// line + destination syntax; otherwise it is an ordinary direction label.
+		directionFilter := direction
+		if strings.TrimSpace(line) != "" || resolution.lineRef != "" {
+			directionFilter = resolution.destination
+		}
+		if strings.TrimSpace(directionFilter) != "" {
+			departures = filterDeparturesByDirection(departures, directionFilter)
+		}
+		if err := writeDepartures(cmd.OutOrStdout(), departures); err != nil {
+			return fmt.Errorf("write departures: %w", err)
+		}
 		return nil
 	},
 }
@@ -99,8 +129,8 @@ func resolveDepartureWithOptions(ctx context.Context, value, direction, lineValu
 
 	var stations []stationref.Station
 	stationsLoaded := false
-	isPRIM := strings.HasPrefix(value, "STIF:StopPoint:Q:")
-	if !isPRIM {
+	isMonitoringRef := strings.HasPrefix(value, "STIF:StopPoint:Q:") || strings.HasPrefix(value, "STIF:StopArea:SP:")
+	if !isMonitoringRef {
 		loaded, err := loadStationReferential()
 		if err != nil {
 			return resolution, err
@@ -108,11 +138,15 @@ func resolveDepartureWithOptions(ctx context.Context, value, direction, lineValu
 		stations = loaded
 		stationsLoaded = true
 	} else if direction != "" || explicitLine {
-		// A PRIM ID can be used without a station cache, but the cache still
-		// provides useful line context for ambiguous short line names.
-		if loaded, err := loadStationReferential(); err == nil {
+		// A monitoring ref can be used without a station cache, but the cache
+		// still provides useful line context for ambiguous short line names.
+		// Only a missing cache is optional; other cache errors are propagated.
+		loaded, err := loadStationReferential()
+		if err == nil {
 			stations = loaded
 			stationsLoaded = true
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return resolution, err
 		}
 	}
 
@@ -147,11 +181,13 @@ func resolveDepartureWithOptions(ctx context.Context, value, direction, lineValu
 					return resolution, fmt.Errorf("failed to resolve line: %w", linesErr)
 				}
 				return resolution, linesErr
+			} else if !errors.Is(linesErr, os.ErrNotExist) {
+				return resolution, linesErr
 			}
 		}
 	}
 
-	if isPRIM {
+	if isMonitoringRef {
 		resolution.stationID = value
 		return resolution, nil
 	}
@@ -170,6 +206,10 @@ func resolveDepartureWithOptions(ctx context.Context, value, direction, lineValu
 		}
 		if len(candidates) == 1 {
 			resolution.stationID = candidates[0].StopPointID()
+			return resolution, nil
+		}
+		if sharedStopArea := sharedStopAreaForCandidates(candidates); sharedStopArea != "" {
+			resolution.stationID = sharedStopArea
 			return resolution, nil
 		}
 
@@ -205,6 +245,91 @@ func resolveDepartureWithOptions(ctx context.Context, value, direction, lineValu
 	return resolution, nil
 }
 
+// filterDeparturesByDirection matches the human-readable direction or
+// destination labels returned by SIRI. A direction label is not a LineRef.
+func filterDeparturesByDirection(departures []idfm.Departure, direction string) []idfm.Departure {
+	wanted := strings.ToLower(strings.TrimSpace(direction))
+	if wanted == "" {
+		return departures
+	}
+
+	filtered := make([]idfm.Departure, 0)
+	for _, departure := range departures {
+		if strings.Contains(strings.ToLower(departure.Direction), wanted) ||
+			strings.Contains(strings.ToLower(departure.Destination), wanted) {
+			filtered = append(filtered, departure)
+		}
+	}
+	return filtered
+}
+
+func writeDepartures(w io.Writer, departures []idfm.Departure) error {
+	if len(departures) == 0 {
+		_, err := fmt.Fprintln(w, "No departures found.")
+		return err
+	}
+
+	for _, departure := range departures {
+		line := departure.LineName
+		if line == "" {
+			line = departure.LineRef
+		}
+		if line == "" {
+			line = "Unknown line"
+		}
+
+		destination := departure.Destination
+		if destination == "" {
+			destination = departure.Direction
+		}
+		if destination != "" {
+			line += " → " + destination
+		}
+		if departure.Direction != "" && departure.Destination != "" {
+			line += " (" + departure.Direction + ")"
+		}
+		if departureTime := nextDepartureTime(departure); !departureTime.IsZero() {
+			line += " — " + departureTime.Format(time.RFC3339)
+		}
+		if departure.DeparturePlatform != "" {
+			line += " — platform " + departure.DeparturePlatform
+		}
+		if departure.DepartureStatus != "" {
+			line += " — " + departure.DepartureStatus
+		}
+		if _, err := fmt.Fprintln(w, line); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// nextDepartureTime follows the IDFM fallback order: expected departure,
+// expected arrival, aimed departure, then aimed arrival.
+func nextDepartureTime(departure idfm.Departure) time.Time {
+	for _, value := range []time.Time{
+		departure.ExpectedDeparture,
+		departure.ExpectedArrival,
+		departure.AimedDeparture,
+		departure.AimedArrival,
+	} {
+		if !value.IsZero() {
+			return value
+		}
+	}
+	return time.Time{}
+}
+
+// cacheNotExistError preserves the user-facing missing-cache message while
+// retaining os.ErrNotExist for callers that optionally ignore a missing cache.
+type cacheNotExistError struct {
+	message string
+	cause   error
+}
+
+func (e *cacheNotExistError) Error() string { return e.message }
+func (e *cacheNotExistError) Unwrap() error { return e.cause }
+
 func loadStationReferential() ([]stationref.Station, error) {
 	cache, err := stationref.NewCache()
 	if err != nil {
@@ -213,7 +338,10 @@ func loadStationReferential() ([]stationref.Station, error) {
 	stations, err := cache.Load()
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("station referential is not cached; run 'quai init --api-key YOUR_API_KEY' first")
+			return nil, &cacheNotExistError{
+				message: "station referential is not cached; run 'quai init --api-key YOUR_API_KEY' first",
+				cause:   err,
+			}
 		}
 		return nil, fmt.Errorf("failed to load station referential: %w", err)
 	}
@@ -228,7 +356,10 @@ func loadLineReferential() ([]stationref.Line, error) {
 	lines, err := cache.Load()
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("line referential is not cached; run 'quai init --api-key YOUR_API_KEY' first")
+			return nil, &cacheNotExistError{
+				message: "line referential is not cached; run 'quai init --api-key YOUR_API_KEY' first",
+				cause:   err,
+			}
 		}
 		return nil, fmt.Errorf("failed to load line referential: %w", err)
 	}
@@ -238,6 +369,13 @@ func loadLineReferential() ([]stationref.Line, error) {
 func isLineLikeDirection(value string) bool {
 	linePart, _ := stationref.ParseDirection(value)
 	if linePart != strings.TrimSpace(value) {
+		return true
+	}
+	if linePart == "" {
+		return false
+	}
+	// Bare short line names such as D or 12 are not ordinary direction labels.
+	if len(linePart) <= 2 {
 		return true
 	}
 	lower := strings.ToLower(linePart)
@@ -270,6 +408,37 @@ func stopPointCandidateIDs(candidates []stationref.Station) []string {
 	}
 	sort.Strings(ids)
 	return ids
+}
+
+// sharedStopAreaForCandidates returns the common StopArea only when every
+// candidate has a non-empty ZoneID that normalizes to the same monitoring ref.
+func sharedStopAreaForCandidates(candidates []stationref.Station) string {
+	const stopAreaPrefix = "STIF:StopArea:SP:"
+
+	var shared string
+	for _, candidate := range candidates {
+		zoneID := strings.TrimSpace(candidate.ZoneID)
+		if zoneID == "" {
+			return ""
+		}
+		if strings.HasPrefix(zoneID, stopAreaPrefix) {
+			zoneID = strings.TrimPrefix(zoneID, stopAreaPrefix)
+		} else if strings.HasPrefix(zoneID, "STIF:StopArea:") {
+			return ""
+		}
+		zoneID = strings.Trim(zoneID, ":")
+		if zoneID == "" {
+			return ""
+		}
+
+		ref := stopAreaPrefix + zoneID + ":"
+		if shared == "" {
+			shared = ref
+		} else if shared != ref {
+			return ""
+		}
+	}
+	return shared
 }
 
 func monitoringRefsForCandidates(candidates []stationref.Station) []string {
@@ -313,7 +482,7 @@ func completeStationNames(_ *cobra.Command, _ []string, toComplete string) ([]st
 }
 
 func init() {
-	departuresCmd.Flags().StringVarP(&station, "station", "s", "", "Departure station name or PRIM Stop Point ID (required)")
+	departuresCmd.Flags().StringVarP(&station, "station", "s", "", "Departure station name or IDFM MonitoringRef (required)")
 	departuresCmd.Flags().StringVarP(&line, "line", "l", "", "Line name or LineRef (optional)")
 	departuresCmd.Flags().StringVarP(&direction, "direction", "d", "", "Destination/direction label; legacy line + destination accepted")
 	_ = departuresCmd.MarkFlagRequired("station")

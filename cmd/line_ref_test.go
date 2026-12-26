@@ -88,6 +88,38 @@ func TestResolveDepartureUsesStationToDisambiguateShortLineName(t *testing.T) {
 	}
 }
 
+func TestResolveDepartureUsesStopAreaToDisambiguateShortLineName(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	stationCache, err := stationref.NewCache()
+	if err != nil {
+		t.Fatalf("create station cache: %v", err)
+	}
+	if err := stationCache.Save([]stationref.Station{
+		{ID: "1", Name: "North stop", ZoneID: "42587", LineRefs: []string{"STIF:Line::C01728:"}},
+		{ID: "2", Name: "South stop", ZoneID: "99999", LineRefs: []string{"STIF:Line::C01729:"}},
+	}); err != nil {
+		t.Fatalf("save station cache: %v", err)
+	}
+	lineCache, err := stationref.NewLineCache()
+	if err != nil {
+		t.Fatalf("create line cache: %v", err)
+	}
+	if err := lineCache.Save([]stationref.Line{
+		{ID: "C01728", ShortName: "D", Network: "RER"},
+		{ID: "C01729", ShortName: "D", Network: "Other"},
+	}); err != nil {
+		t.Fatalf("save line cache: %v", err)
+	}
+
+	resolution, err := resolveDeparture("STIF:StopArea:SP:42587:", "D")
+	if err != nil {
+		t.Fatalf("resolveDeparture() error = %v", err)
+	}
+	if resolution.stationID != "STIF:StopArea:SP:42587:" || resolution.lineRef != "STIF:Line::C01728:" {
+		t.Fatalf("resolution = %#v, want StopArea on C01728", resolution)
+	}
+}
+
 func TestResolveDepartureStationKeepsOrdinaryDirection(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	cache, err := stationref.NewCache()

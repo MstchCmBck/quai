@@ -2,9 +2,11 @@ package cmd
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/MstchCmBck/quai/idfm"
 	stationref "github.com/MstchCmBck/quai/station"
 )
 
@@ -64,30 +66,124 @@ func montgeronLineStations(lineRef string) []stationref.Station {
 	}
 }
 
-func TestResolveDepartureWithOptionsUsesPRIMForAmbiguousCandidates(t *testing.T) {
+func TestResolveDepartureWithOptionsUsesSharedStopArea(t *testing.T) {
 	const lineRef = "STIF:Line::C01728:"
-	seedPRIMResolutionCaches(t, montgeronLineStations(lineRef), []stationref.Line{{ID: "C01728", ShortName: "D", Network: "RER"}})
-	resolver := &recordingPRIMResolver{result: "STIF:StopPoint:Q:470739:"}
-	useRecordingPRIMResolver(t, resolver)
+	tests := []struct {
+		name        string
+		destination string
+		zoneIDs     [2]string
+	}{
+		{name: "with destination", destination: "Goussainville", zoneIDs: [2]string{"47684", "47684"}},
+		{name: "without destination", zoneIDs: [2]string{"47684", "STIF:StopArea:SP:47684:"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stations := montgeronLineStations(lineRef)
+			stations[0].ZoneID = tt.zoneIDs[0]
+			stations[1].ZoneID = tt.zoneIDs[1]
+			seedPRIMResolutionCaches(t, stations, []stationref.Line{{ID: "C01728", ShortName: "D", Network: "RER"}})
+			resolver := &recordingPRIMResolver{result: "STIF:StopPoint:Q:470739:"}
+			useRecordingPRIMResolver(t, resolver)
 
-	resolution, err := resolveDepartureWithOptions(context.Background(), "Montgeron - Crosne", "Goussainville", "D", "configured-key")
-	if err != nil {
-		t.Fatalf("resolveDepartureWithOptions() error = %v", err)
+			resolution, err := resolveDepartureWithOptions(context.Background(), "Montgeron - Crosne", tt.destination, "D", "configured-key")
+			if err != nil {
+				t.Fatalf("resolveDepartureWithOptions() error = %v", err)
+			}
+			if resolution.stationID != "STIF:StopArea:SP:47684:" {
+				t.Fatalf("station ID = %q", resolution.stationID)
+			}
+			if resolution.lineRef != lineRef || resolution.destination != tt.destination {
+				t.Fatalf("resolution line/destination = %q/%q", resolution.lineRef, resolution.destination)
+			}
+			if resolver.calls != 0 || resolver.apiKey != "" {
+				t.Fatalf("PRIM calls = %d, API key = %q; want no resolver construction or call", resolver.calls, resolver.apiKey)
+			}
+		})
 	}
-	if resolution.stationID != "STIF:StopPoint:Q:470739:" {
-		t.Fatalf("station ID = %q", resolution.stationID)
+}
+
+func TestResolveDepartureWithOptionsUsesPRIMWithoutSharedStopArea(t *testing.T) {
+	const lineRef = "STIF:Line::C01728:"
+	tests := []struct {
+		name               string
+		zoneIDs            [2]string
+		wantMonitoringRefs []string
+	}{
+		{
+			name:               "mismatched zones",
+			zoneIDs:            [2]string{"47684", "47685"},
+			wantMonitoringRefs: []string{"STIF:StopArea:SP:47684:", "STIF:StopArea:SP:47685:"},
+		},
+		{
+			name:               "missing zone",
+			zoneIDs:            [2]string{"47684", ""},
+			wantMonitoringRefs: []string{"STIF:StopArea:SP:47684:", "STIF:StopPoint:Q:470739:"},
+		},
 	}
-	if resolver.calls != 1 || resolver.apiKey != "configured-key" {
-		t.Fatalf("PRIM calls = %d, API key = %q", resolver.calls, resolver.apiKey)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stations := montgeronLineStations(lineRef)
+			stations[0].ZoneID = tt.zoneIDs[0]
+			stations[1].ZoneID = tt.zoneIDs[1]
+			seedPRIMResolutionCaches(t, stations, []stationref.Line{{ID: "C01728", ShortName: "D", Network: "RER"}})
+			resolver := &recordingPRIMResolver{result: "STIF:StopPoint:Q:470739:"}
+			useRecordingPRIMResolver(t, resolver)
+
+			resolution, err := resolveDepartureWithOptions(context.Background(), "Montgeron - Crosne", "Goussainville", "D", "configured-key")
+			if err != nil {
+				t.Fatalf("resolveDepartureWithOptions() error = %v", err)
+			}
+			if resolution.stationID != "STIF:StopPoint:Q:470739:" {
+				t.Fatalf("station ID = %q", resolution.stationID)
+			}
+			if resolver.calls != 1 || resolver.apiKey != "configured-key" {
+				t.Fatalf("PRIM calls = %d, API key = %q", resolver.calls, resolver.apiKey)
+			}
+			if !slices.Equal(resolver.monitoringRefs, tt.wantMonitoringRefs) {
+				t.Fatalf("monitoring refs = %#v, want %#v", resolver.monitoringRefs, tt.wantMonitoringRefs)
+			}
+			if len(resolver.candidateIDs) != 2 || resolver.candidateIDs[0] != "STIF:StopPoint:Q:470739:" || resolver.candidateIDs[1] != "STIF:StopPoint:Q:471656:" {
+				t.Fatalf("candidate IDs = %#v", resolver.candidateIDs)
+			}
+		})
 	}
-	if resolver.lineRef != lineRef || resolver.destination != "Goussainville" {
-		t.Fatalf("PRIM line/destination = %q/%q", resolver.lineRef, resolver.destination)
+}
+
+func TestResolveDepartureWithOptionsConflictingDuplicateZonesUsePRIM(t *testing.T) {
+	const lineRef = "STIF:Line::C01728:"
+	tests := []struct {
+		name    string
+		zoneIDs [2]string
+	}{
+		{name: "first duplicate zone", zoneIDs: [2]string{"47684", "47685"}},
+		{name: "reversed duplicate zones", zoneIDs: [2]string{"47685", "47684"}},
 	}
-	if len(resolver.monitoringRefs) != 1 || resolver.monitoringRefs[0] != "STIF:StopArea:SP:47684:" {
-		t.Fatalf("monitoring refs = %#v", resolver.monitoringRefs)
-	}
-	if len(resolver.candidateIDs) != 2 || resolver.candidateIDs[0] != "STIF:StopPoint:Q:470739:" || resolver.candidateIDs[1] != "STIF:StopPoint:Q:471656:" {
-		t.Fatalf("candidate IDs = %#v", resolver.candidateIDs)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stations := []stationref.Station{
+				{ID: "470739", Name: "Montgeron - Crosne", ZoneID: tt.zoneIDs[0], LineRefs: []string{lineRef}},
+				{ID: "470739", Name: "Montgeron Crosne", ZoneID: tt.zoneIDs[1], LineRefs: []string{lineRef}},
+				{ID: "471656", Name: "Montgeron - Crosne", ZoneID: "47684", LineRefs: []string{lineRef}},
+			}
+			seedPRIMResolutionCaches(t, stations, []stationref.Line{{ID: "C01728", ShortName: "D", Network: "RER"}})
+			resolver := &recordingPRIMResolver{result: "STIF:StopPoint:Q:471656:"}
+			useRecordingPRIMResolver(t, resolver)
+
+			resolution, err := resolveDepartureWithOptions(context.Background(), "Montgeron - Crosne", "Goussainville", "D", "configured-key")
+			if err != nil {
+				t.Fatalf("resolveDepartureWithOptions() error = %v", err)
+			}
+			if resolution.stationID != "STIF:StopPoint:Q:471656:" {
+				t.Fatalf("station ID = %q, want PRIM-resolved StopPoint", resolution.stationID)
+			}
+			if resolver.calls != 1 || resolver.apiKey != "configured-key" {
+				t.Fatalf("PRIM calls = %d, API key = %q; want safe live disambiguation", resolver.calls, resolver.apiKey)
+			}
+			wantMonitoringRefs := []string{"STIF:StopArea:SP:47684:", "STIF:StopPoint:Q:470739:"}
+			if !slices.Equal(resolver.monitoringRefs, wantMonitoringRefs) {
+				t.Fatalf("monitoring refs = %#v, want %#v", resolver.monitoringRefs, wantMonitoringRefs)
+			}
+		})
 	}
 }
 
@@ -108,7 +204,9 @@ func TestResolveDepartureWithOptionsSkipsPRIMForUniqueCandidate(t *testing.T) {
 
 func TestResolveDepartureWithOptionsRequiresDestinationForAmbiguousCandidates(t *testing.T) {
 	const lineRef = "STIF:Line::C01728:"
-	seedPRIMResolutionCaches(t, montgeronLineStations(lineRef), []stationref.Line{{ID: "C01728", ShortName: "D", Network: "RER"}})
+	stations := montgeronLineStations(lineRef)
+	stations[1].ZoneID = "47685"
+	seedPRIMResolutionCaches(t, stations, []stationref.Line{{ID: "C01728", ShortName: "D", Network: "RER"}})
 	resolver := &recordingPRIMResolver{result: "STIF:StopPoint:Q:470739:"}
 	useRecordingPRIMResolver(t, resolver)
 
@@ -123,7 +221,9 @@ func TestResolveDepartureWithOptionsRequiresDestinationForAmbiguousCandidates(t 
 
 func TestResolveDepartureWithOptionsExplicitLinePrecedesLegacyDirection(t *testing.T) {
 	const explicitLine = "STIF:Line::C01731:"
-	stations := append(montgeronLineStations(explicitLine), stationref.Station{ID: "1", Name: "Montgeron - Crosne", LineRefs: []string{"STIF:Line::C01728:"}})
+	stations := montgeronLineStations(explicitLine)
+	stations[1].ZoneID = "47685"
+	stations = append(stations, stationref.Station{ID: "1", Name: "Montgeron - Crosne", LineRefs: []string{"STIF:Line::C01728:"}})
 	seedPRIMResolutionCaches(t, stations, []stationref.Line{
 		{ID: "C01728", ShortName: "D", Network: "RER"},
 		{ID: "C01731", ShortName: "D", Network: "Other"},
@@ -145,7 +245,9 @@ func TestResolveDepartureWithOptionsExplicitLinePrecedesLegacyDirection(t *testi
 
 func TestResolveDepartureLegacyCombinedDirectionUsesPRIM(t *testing.T) {
 	const lineRef = "STIF:Line::C01728:"
-	seedPRIMResolutionCaches(t, montgeronLineStations(lineRef), []stationref.Line{{ID: "C01728", ShortName: "D", Network: "RER", GroupOfLines: "RER D"}})
+	stations := montgeronLineStations(lineRef)
+	stations[1].ZoneID = "47685"
+	seedPRIMResolutionCaches(t, stations, []stationref.Line{{ID: "C01728", ShortName: "D", Network: "RER", GroupOfLines: "RER D"}})
 	resolver := &recordingPRIMResolver{result: "STIF:StopPoint:Q:470739:"}
 	useRecordingPRIMResolver(t, resolver)
 
@@ -200,12 +302,30 @@ func TestDeparturesCmdExplicitLineAndDestinationFlags(t *testing.T) {
 	resolver := &recordingPRIMResolver{result: "STIF:StopPoint:Q:470739:"}
 	useRecordingPRIMResolver(t, resolver)
 	setDeparturesFlagsWithLine(t, "Montgeron - Crosne", "Goussainville", "D")
+	var fetchedMonitoringRef, fetchedLineRef string
+	previousFetch := fetchDepartures
+	fetchDepartures = func(_ context.Context, apiKey, monitoringRef, lineRef string) ([]idfm.Departure, error) {
+		if apiKey != "test-api-key" {
+			t.Errorf("API key = %q, want test-api-key", apiKey)
+		}
+		fetchedMonitoringRef = monitoringRef
+		fetchedLineRef = lineRef
+		return nil, nil
+	}
+	t.Cleanup(func() { fetchDepartures = previousFetch })
+	output := captureDeparturesOutput(t)
 
 	if err := departuresCmd.RunE(departuresCmd, nil); err != nil {
 		t.Fatalf("departures command error = %v", err)
 	}
-	if resolver.calls != 1 || resolver.destination != "Goussainville" {
-		t.Fatalf("PRIM calls = %d, destination = %q", resolver.calls, resolver.destination)
+	if fetchedMonitoringRef != "STIF:StopArea:SP:47684:" || fetchedLineRef != lineRef {
+		t.Fatalf("fetch arguments = %q/%q, want resolved StopArea/%q", fetchedMonitoringRef, fetchedLineRef, lineRef)
+	}
+	if !strings.Contains(output.String(), "No departures found.") {
+		t.Fatalf("output = %q, want no-departures message", output.String())
+	}
+	if resolver.calls != 0 || resolver.apiKey != "" {
+		t.Fatalf("PRIM calls = %d, API key = %q; want shared StopArea resolution without PRIM", resolver.calls, resolver.apiKey)
 	}
 	if departuresCmd.Flags().Lookup("line").Shorthand != "l" || departuresCmd.Flags().Lookup("direction").Shorthand != "d" {
 		t.Fatal("expected -l/--line and -d/--direction flags")
