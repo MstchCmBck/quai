@@ -140,9 +140,13 @@ func resolveDepartureWithOptions(ctx context.Context, value, direction, lineValu
 	} else if direction != "" || explicitLine {
 		// A monitoring ref can be used without a station cache, but the cache
 		// still provides useful line context for ambiguous short line names.
-		if loaded, err := loadStationReferential(); err == nil {
+		// Only a missing cache is optional; other cache errors are propagated.
+		loaded, err := loadStationReferential()
+		if err == nil {
 			stations = loaded
 			stationsLoaded = true
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return resolution, err
 		}
 	}
 
@@ -176,6 +180,8 @@ func resolveDepartureWithOptions(ctx context.Context, value, direction, lineValu
 				if explicitLine {
 					return resolution, fmt.Errorf("failed to resolve line: %w", linesErr)
 				}
+				return resolution, linesErr
+			} else if !errors.Is(linesErr, os.ErrNotExist) {
 				return resolution, linesErr
 			}
 		}
@@ -314,6 +320,16 @@ func nextDepartureTime(departure idfm.Departure) time.Time {
 	return time.Time{}
 }
 
+// cacheNotExistError preserves the user-facing missing-cache message while
+// retaining os.ErrNotExist for callers that optionally ignore a missing cache.
+type cacheNotExistError struct {
+	message string
+	cause   error
+}
+
+func (e *cacheNotExistError) Error() string { return e.message }
+func (e *cacheNotExistError) Unwrap() error { return e.cause }
+
 func loadStationReferential() ([]stationref.Station, error) {
 	cache, err := stationref.NewCache()
 	if err != nil {
@@ -322,7 +338,10 @@ func loadStationReferential() ([]stationref.Station, error) {
 	stations, err := cache.Load()
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("station referential is not cached; run 'quai init --api-key YOUR_API_KEY' first")
+			return nil, &cacheNotExistError{
+				message: "station referential is not cached; run 'quai init --api-key YOUR_API_KEY' first",
+				cause:   err,
+			}
 		}
 		return nil, fmt.Errorf("failed to load station referential: %w", err)
 	}
@@ -337,7 +356,10 @@ func loadLineReferential() ([]stationref.Line, error) {
 	lines, err := cache.Load()
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("line referential is not cached; run 'quai init --api-key YOUR_API_KEY' first")
+			return nil, &cacheNotExistError{
+				message: "line referential is not cached; run 'quai init --api-key YOUR_API_KEY' first",
+				cause:   err,
+			}
 		}
 		return nil, fmt.Errorf("failed to load line referential: %w", err)
 	}
@@ -347,6 +369,13 @@ func loadLineReferential() ([]stationref.Line, error) {
 func isLineLikeDirection(value string) bool {
 	linePart, _ := stationref.ParseDirection(value)
 	if linePart != strings.TrimSpace(value) {
+		return true
+	}
+	if linePart == "" {
+		return false
+	}
+	// Bare short line names such as D or 12 are not ordinary direction labels.
+	if len(linePart) <= 2 {
 		return true
 	}
 	lower := strings.ToLower(linePart)
