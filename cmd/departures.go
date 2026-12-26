@@ -66,6 +66,25 @@ func resolveDeparture(value, direction string) (departureResolution, error) {
 	resolution := departureResolution{}
 	linePart, destination := stationref.ParseDirection(direction)
 
+	var stations []stationref.Station
+	stationsLoaded := false
+	isPRIM := strings.HasPrefix(value, "STIF:StopPoint:Q:")
+	if !isPRIM {
+		loaded, err := loadStationReferential()
+		if err != nil {
+			return resolution, err
+		}
+		stations = loaded
+		stationsLoaded = true
+	} else if direction != "" {
+		// A PRIM ID can be used without a station cache, but the cache still
+		// provides useful line context for ambiguous short line names.
+		if loaded, err := loadStationReferential(); err == nil {
+			stations = loaded
+			stationsLoaded = true
+		}
+	}
+
 	if direction != "" {
 		if canonical, ok := stationref.ParseLineRef(linePart); ok {
 			resolution.lineRef = canonical
@@ -76,7 +95,13 @@ func resolveDeparture(value, direction string) (departureResolution, error) {
 			lineLike := isLineLikeDirection(linePart)
 			lines, linesErr := loadLineReferential()
 			if linesErr == nil {
-				canonical, err := stationref.ResolveLineRef(lines, linePart)
+				var canonical string
+				var err error
+				if stationsLoaded {
+					canonical, err = stationref.ResolveLineRefForStation(lines, stations, value, linePart)
+				} else {
+					canonical, err = stationref.ResolveLineRef(lines, linePart)
+				}
 				if err == nil {
 					resolution.lineRef = canonical
 					resolution.destination = destination
@@ -89,21 +114,16 @@ func resolveDeparture(value, direction string) (departureResolution, error) {
 		}
 	}
 
-	if strings.HasPrefix(value, "STIF:StopPoint:Q:") {
+	if isPRIM {
 		resolution.stationID = value
 		return resolution, nil
 	}
-
-	cache, err := stationref.NewCache()
-	if err != nil {
-		return resolution, fmt.Errorf("failed to resolve station cache path: %w", err)
-	}
-	stations, err := cache.Load()
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return resolution, fmt.Errorf("station referential is not cached; run 'quai init --api-key YOUR_API_KEY' first")
+	if !stationsLoaded {
+		loaded, err := loadStationReferential()
+		if err != nil {
+			return resolution, err
 		}
-		return resolution, fmt.Errorf("failed to load station referential: %w", err)
+		stations = loaded
 	}
 
 	if resolution.lineRef != "" {
@@ -121,6 +141,21 @@ func resolveDeparture(value, direction string) (departureResolution, error) {
 	}
 	resolution.stationID = resolved
 	return resolution, nil
+}
+
+func loadStationReferential() ([]stationref.Station, error) {
+	cache, err := stationref.NewCache()
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve station cache path: %w", err)
+	}
+	stations, err := cache.Load()
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("station referential is not cached; run 'quai init --api-key YOUR_API_KEY' first")
+		}
+		return nil, fmt.Errorf("failed to load station referential: %w", err)
+	}
+	return stations, nil
 }
 
 func loadLineReferential() ([]stationref.Line, error) {

@@ -220,6 +220,52 @@ func ResolveLineRef(lines []Line, query string) (string, error) {
 	return "", fmt.Errorf("line %q is ambiguous; matching LineRefs: %s", query, strings.Join(refs, ", "))
 }
 
+// ResolveLineRefForStation resolves a line name using only lines served by the
+// requested station. This disambiguates short names such as "D" without
+// confusing them with lines from other networks.
+func ResolveLineRefForStation(lines []Line, stations []Station, stationValue, query string) (string, error) {
+	lineQuery, _ := ParseDirection(query)
+	if canonical, ok := ParseLineRef(lineQuery); ok {
+		return canonical, nil
+	}
+
+	allowed := make(map[string]struct{})
+	normalizedStation := normalizeStationName(stationValue)
+	isPRIM := strings.HasPrefix(stationValue, "STIF:StopPoint:Q:")
+	for _, station := range stations {
+		if station.ID == "" {
+			continue
+		}
+		if isPRIM {
+			if station.StopPointID() != stationValue {
+				continue
+			}
+		} else if normalizeStationName(station.Name) != normalizedStation {
+			continue
+		}
+		for _, ref := range station.LineRefs {
+			if canonical, ok := ParseLineRef(ref); ok {
+				allowed[canonical] = struct{}{}
+			}
+		}
+	}
+	if len(allowed) == 0 {
+		return "", fmt.Errorf("%w: %q", ErrLineNotFound, strings.TrimSpace(lineQuery))
+	}
+
+	filtered := make([]Line, 0, len(lines))
+	for _, line := range lines {
+		canonical, ok := ParseLineRef(line.ID)
+		if !ok {
+			continue
+		}
+		if _, ok := allowed[canonical]; ok {
+			filtered = append(filtered, line)
+		}
+	}
+	return ResolveLineRef(filtered, lineQuery)
+}
+
 func lineMatches(line Line, normalizedQuery string) bool {
 	aliases := []string{
 		line.GroupOfLines,

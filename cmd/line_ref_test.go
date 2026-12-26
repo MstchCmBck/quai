@@ -45,6 +45,49 @@ func TestResolveDepartureUsesHumanLineNameAndDestination(t *testing.T) {
 	}
 }
 
+func TestResolveDepartureUsesStationToDisambiguateShortLineName(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	stationCache, err := stationref.NewCache()
+	if err != nil {
+		t.Fatalf("create station cache: %v", err)
+	}
+	if err := stationCache.Save([]stationref.Station{{
+		ID: "471656", Name: "Montgeron - Crosne",
+		LineRefs: []string{"STIF:Line::C01728:", "STIF:Line::C01731:"},
+	}}); err != nil {
+		t.Fatalf("save station cache: %v", err)
+	}
+	lineCache, err := stationref.NewLineCache()
+	if err != nil {
+		t.Fatalf("create line cache: %v", err)
+	}
+	if err := lineCache.Save([]stationref.Line{
+		{ID: "C01728", Name: "D", ShortName: "D", Network: "RER", GroupOfLines: "RER D"},
+		{ID: "C01833", Name: "D", ShortName: "D", Network: "Paris-Saclay Mobilités", GroupOfLines: "ABCDE"},
+	}); err != nil {
+		t.Fatalf("save line cache: %v", err)
+	}
+
+	resolution, err := resolveDeparture("Montgeron - Crosne", "D")
+	if err != nil {
+		t.Fatalf("resolveDeparture() error = %v", err)
+	}
+	if resolution.stationID != "STIF:StopPoint:Q:471656:" {
+		t.Fatalf("station ID = %q, want %q", resolution.stationID, "STIF:StopPoint:Q:471656:")
+	}
+	if resolution.lineRef != "STIF:Line::C01728:" {
+		t.Fatalf("LineRef = %q, want %q", resolution.lineRef, "STIF:Line::C01728:")
+	}
+
+	primResolution, err := resolveDeparture("STIF:StopPoint:Q:471656:", "D")
+	if err != nil {
+		t.Fatalf("resolveDeparture() with PRIM ID error = %v", err)
+	}
+	if primResolution.stationID != "STIF:StopPoint:Q:471656:" || primResolution.lineRef != "STIF:Line::C01728:" {
+		t.Fatalf("PRIM resolution = %#v, want station 471656 on C01728", primResolution)
+	}
+}
+
 func TestResolveDepartureStationKeepsOrdinaryDirection(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	cache, err := stationref.NewCache()

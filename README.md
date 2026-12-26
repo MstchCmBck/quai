@@ -30,7 +30,7 @@ When several physical stops share a name, pass a line reference with `--directio
 quai departures --station "Station name" --direction "STIF:Line::C01742:"
 ```
 
-A human-readable line name can be used instead. The resolver uses the cached line referential, so `RER D - Goussainville` resolves the line portion to the corresponding canonical LineRef and retains `Goussainville` as the destination label:
+A human-readable line name can be used instead. The resolver uses the cached line referential, so `RER D - Goussainville` resolves the line portion to the corresponding canonical LineRef and retains `Goussainville` as the destination label. Short names such as `D` are disambiguated using the lines served by the selected station.
 
 ```bash
 quai departures --station "Châtelet - Les Halles" --direction "RER D - Goussainville"

@@ -315,7 +315,7 @@ func ResolveStationNameForLine(stations []Station, name, lineRef string) (string
 
 	resolved, err := resolveStationCandidates(candidates, name)
 	if err != nil {
-		return "", fmt.Errorf("line %s: %w", canonicalLineRef, err)
+		return "", fmt.Errorf("line %q: %w", canonicalLineRef, err)
 	}
 	return resolved, nil
 }
