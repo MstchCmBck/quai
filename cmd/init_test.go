@@ -26,6 +26,7 @@ func TestInitCmd_MissingApiKey(t *testing.T) {
 }
 
 func TestInitCmd_CreatesConfig(t *testing.T) {
+	stubStationReferential(t)
 	tmpDir := t.TempDir()
 	t.Setenv("HOME", tmpDir)
 
@@ -47,6 +48,7 @@ func TestInitCmd_CreatesConfig(t *testing.T) {
 }
 
 func TestInitCmd_UpdatesAPIKeyAndPreservesTrips(t *testing.T) {
+	stubStationReferential(t)
 	tmpDir := t.TempDir()
 	t.Setenv("HOME", tmpDir)
 
