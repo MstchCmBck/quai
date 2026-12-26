@@ -118,14 +118,23 @@ func TestResolveDepartureStationRequiresCache(t *testing.T) {
 
 func setDeparturesFlags(t *testing.T, stationName, directionName string) {
 	t.Helper()
+	setDeparturesFlagsWithLine(t, stationName, directionName, "")
+}
+
+func setDeparturesFlagsWithLine(t *testing.T, stationName, directionName, lineName string) {
+	t.Helper()
 
 	station = stationName
 	direction = directionName
+	line = lineName
 	if err := departuresCmd.Flags().Set("station", stationName); err != nil {
 		t.Fatalf("failed to set station flag: %v", err)
 	}
 	if err := departuresCmd.Flags().Set("direction", directionName); err != nil {
 		t.Fatalf("failed to set direction flag: %v", err)
+	}
+	if err := departuresCmd.Flags().Set("line", lineName); err != nil {
+		t.Fatalf("failed to set line flag: %v", err)
 	}
 }
 

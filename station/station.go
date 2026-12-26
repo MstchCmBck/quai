@@ -289,30 +289,62 @@ func ResolveStationName(stations []Station, name string) (string, error) {
 	return resolveStationCandidates(stations, name)
 }
 
+// StationCandidatesForLine returns the unique physical StopPoints for a
+// station name and line. The cache must contain line references joined from
+// the IDFM real-time perimeter dataset. Candidates are sorted by StopPoint ID.
+func StationCandidatesForLine(stations []Station, name, lineRef string) ([]Station, error) {
+	canonicalLineRef, ok := ParseLineRef(lineRef)
+	if !ok {
+		return nil, fmt.Errorf("invalid line reference %q", lineRef)
+	}
+	normalizedName := normalizeStationName(name)
+	if normalizedName == "" {
+		return nil, fmt.Errorf("station name is empty")
+	}
+
+	byID := make(map[string]Station)
+	for _, station := range stations {
+		if station.ID == "" || normalizeStationName(station.Name) != normalizedName || !hasLineRef(station, canonicalLineRef) {
+			continue
+		}
+		id := station.StopPointID()
+		if existing, ok := byID[id]; ok {
+			// Duplicate referential rows can carry complementary zone data.
+			if existing.ZoneID == "" && station.ZoneID != "" {
+				existing.ZoneID = station.ZoneID
+				byID[id] = existing
+			}
+			continue
+		}
+		byID[id] = station
+	}
+	if len(byID) == 0 {
+		return nil, fmt.Errorf("station %q is not served by line %q in the cached referential", name, lineRef)
+	}
+
+	candidates := make([]Station, 0, len(byID))
+	for _, station := range byID {
+		candidates = append(candidates, station)
+	}
+	sort.Slice(candidates, func(i, j int) bool {
+		return candidates[i].StopPointID() < candidates[j].StopPointID()
+	})
+	return candidates, nil
+}
+
 // ResolveStationNameForLine resolves a station name to the physical StopPoint
-// served by lineRef. The cache must contain line references joined from the
-// IDFM arrets-lignes dataset.
+// served by lineRef. It returns an ambiguity error when more than one cached
+// StopPoint remains; callers can use StationCandidatesForLine for live
+// disambiguation.
 func ResolveStationNameForLine(stations []Station, name, lineRef string) (string, error) {
 	canonicalLineRef, ok := ParseLineRef(lineRef)
 	if !ok {
 		return "", fmt.Errorf("invalid line reference %q", lineRef)
 	}
-	normalizedName := normalizeStationName(name)
-	if normalizedName == "" {
-		return "", fmt.Errorf("station name is empty")
+	candidates, err := StationCandidatesForLine(stations, name, lineRef)
+	if err != nil {
+		return "", err
 	}
-
-	candidates := make([]Station, 0)
-	for _, station := range stations {
-		if station.ID == "" || normalizeStationName(station.Name) != normalizedName || !hasLineRef(station, canonicalLineRef) {
-			continue
-		}
-		candidates = append(candidates, station)
-	}
-	if len(candidates) == 0 {
-		return "", fmt.Errorf("station %q is not served by line %q in the cached referential", name, lineRef)
-	}
-
 	resolved, err := resolveStationCandidates(candidates, name)
 	if err != nil {
 		return "", fmt.Errorf("line %q: %w", canonicalLineRef, err)
@@ -324,12 +356,13 @@ func ResolveStationNameForLine(stations []Station, name, lineRef string) (string
 // form STIF:Line::Cxxxxx:. The boolean is false for ordinary direction labels.
 func ParseLineRef(value string) (string, bool) {
 	value = strings.TrimSpace(value)
+	upperValue := strings.ToUpper(value)
 	var id string
 	switch {
-	case strings.HasPrefix(value, "STIF:Line::"):
-		id = strings.TrimSuffix(strings.TrimPrefix(value, "STIF:Line::"), ":")
-	case strings.HasPrefix(value, "IDFM:"):
-		id = strings.TrimPrefix(value, "IDFM:")
+	case strings.HasPrefix(upperValue, "STIF:LINE::"):
+		id = strings.TrimSuffix(value[len("STIF:Line::"):], ":")
+	case strings.HasPrefix(upperValue, "IDFM:"):
+		id = value[len("IDFM:"):]
 	default:
 		id = value
 	}
@@ -377,7 +410,19 @@ func resolveStationCandidates(stations []Station, name string) (string, error) {
 }
 
 func hasLineRef(station Station, lineRef string) bool {
-	return slices.Contains(station.LineRefs, lineRef)
+	for _, ref := range station.LineRefs {
+		canonical, ok := ParseLineRef(ref)
+		if ok && canonical == lineRef {
+			return true
+		}
+	}
+	return false
+}
+
+// NormalizeName produces a comparable name key for PRIM and station matching.
+// It ignores case, accents, punctuation, and repeated whitespace.
+func NormalizeName(name string) string {
+	return normalizeStationName(name)
 }
 
 // normalizeStationName produces a comparable station-name key. NFD separates

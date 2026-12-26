@@ -249,6 +249,8 @@ func TestParseLineRef(t *testing.T) {
 	for input, want := range map[string]string{
 		"STIF:Line::C01742:": "STIF:Line::C01742:",
 		"IDFM:C01742":        "STIF:Line::C01742:",
+		"idfm:c01742":        "STIF:Line::C01742:",
+		"stif:line::c01742:": "STIF:Line::C01742:",
 		"c01742":             "STIF:Line::C01742:",
 	} {
 		got, ok := ParseLineRef(input)

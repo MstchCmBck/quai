@@ -1,20 +1,35 @@
 package cmd
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
+	"slices"
+	"sort"
 	"strings"
 
 	"github.com/MstchCmBck/quai/config"
+	"github.com/MstchCmBck/quai/prim"
 	stationref "github.com/MstchCmBck/quai/station"
 	"github.com/spf13/cobra"
 )
 
 var (
 	station   string
+	line      string
 	direction string
 )
+
+// stopPointResolver is the live PRIM operation used when cached candidates
+// need direction-based disambiguation. The factory is replaceable in tests.
+type stopPointResolver interface {
+	ResolveStopPoint(ctx context.Context, monitoringRefs []string, lineRef, destination string, candidateIDs []string) (string, error)
+}
+
+var newPRIMResolver = func(apiKey string) stopPointResolver {
+	return prim.NewClient(apiKey)
+}
 
 var departuresCmd = &cobra.Command{
 	Use:   "departures",
@@ -33,7 +48,7 @@ var departuresCmd = &cobra.Command{
 			return fmt.Errorf("API key is not configured. Run 'quai init --api-key YOUR_API_KEY' first")
 		}
 
-		resolution, err := resolveDeparture(station, direction)
+		resolution, err := resolveDepartureWithOptions(cmd.Context(), station, direction, line, storedAPIKey)
 		if err != nil {
 			return err
 		}
@@ -50,7 +65,6 @@ var departuresCmd = &cobra.Command{
 		}
 		fmt.Fprintln(cmd.OutOrStdout())
 
-		// TODO: use storedAPIKey with the IDFM API client.
 		fmt.Fprintln(cmd.OutOrStdout(), "No departures data available yet (API client integration pending).")
 		return nil
 	},
@@ -62,9 +76,26 @@ type departureResolution struct {
 	destination string
 }
 
+// resolveDeparture retains the legacy direction-only entry point used by the
+// existing station resolver tests and callers.
 func resolveDeparture(value, direction string) (departureResolution, error) {
+	return resolveDepartureWithOptions(context.Background(), value, direction, "", "")
+}
+
+// resolveDepartureWithOptions resolves a departure station. When lineValue is
+// non-empty, it is the explicit line and direction is the literal destination;
+// otherwise direction retains the legacy combined line/destination syntax.
+func resolveDepartureWithOptions(ctx context.Context, value, direction, lineValue, apiKey string) (departureResolution, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	resolution := departureResolution{}
+	explicitLine := strings.TrimSpace(lineValue) != ""
 	linePart, destination := stationref.ParseDirection(direction)
+	if explicitLine {
+		linePart = strings.TrimSpace(lineValue)
+		destination = strings.TrimSpace(direction)
+	}
 
 	var stations []stationref.Station
 	stationsLoaded := false
@@ -76,7 +107,7 @@ func resolveDeparture(value, direction string) (departureResolution, error) {
 		}
 		stations = loaded
 		stationsLoaded = true
-	} else if direction != "" {
+	} else if direction != "" || explicitLine {
 		// A PRIM ID can be used without a station cache, but the cache still
 		// provides useful line context for ambiguous short line names.
 		if loaded, err := loadStationReferential(); err == nil {
@@ -85,14 +116,14 @@ func resolveDeparture(value, direction string) (departureResolution, error) {
 		}
 	}
 
-	if direction != "" {
+	if linePart != "" {
 		if canonical, ok := stationref.ParseLineRef(linePart); ok {
 			resolution.lineRef = canonical
 			resolution.destination = destination
-		} else if strings.HasPrefix(linePart, "STIF:Line::") || strings.HasPrefix(linePart, "IDFM:") {
+		} else if strings.HasPrefix(strings.ToUpper(linePart), "STIF:LINE::") || strings.HasPrefix(strings.ToUpper(linePart), "IDFM:") {
 			return resolution, fmt.Errorf("invalid line reference %q", linePart)
 		} else {
-			lineLike := isLineLikeDirection(linePart)
+			lineLike := explicitLine || isLineLikeDirection(linePart)
 			lines, linesErr := loadLineReferential()
 			if linesErr == nil {
 				var canonical string
@@ -105,10 +136,16 @@ func resolveDeparture(value, direction string) (departureResolution, error) {
 				if err == nil {
 					resolution.lineRef = canonical
 					resolution.destination = destination
-				} else if !errors.Is(err, stationref.ErrLineNotFound) || lineLike {
+				} else if explicitLine || !errors.Is(err, stationref.ErrLineNotFound) || lineLike {
+					if explicitLine {
+						return resolution, fmt.Errorf("failed to resolve line: %w", err)
+					}
 					return resolution, fmt.Errorf("failed to resolve direction: %w", err)
 				}
-			} else if lineLike {
+			} else if explicitLine || lineLike {
+				if explicitLine {
+					return resolution, fmt.Errorf("failed to resolve line: %w", linesErr)
+				}
 				return resolution, linesErr
 			}
 		}
@@ -127,9 +164,34 @@ func resolveDeparture(value, direction string) (departureResolution, error) {
 	}
 
 	if resolution.lineRef != "" {
-		resolved, err := stationref.ResolveStationNameForLine(stations, value, resolution.lineRef)
+		candidates, err := stationref.StationCandidatesForLine(stations, value, resolution.lineRef)
 		if err != nil {
 			return resolution, fmt.Errorf("failed to resolve station: %w", err)
+		}
+		if len(candidates) == 1 {
+			resolution.stationID = candidates[0].StopPointID()
+			return resolution, nil
+		}
+
+		candidateIDs := stopPointCandidateIDs(candidates)
+		if resolution.destination == "" {
+			return resolution, fmt.Errorf("line %q: station %q is ambiguous; matching Stop Point IDs: %s", resolution.lineRef, value, strings.Join(candidateIDs, ", "))
+		}
+
+		resolver := newPRIMResolver(apiKey)
+		if resolver == nil {
+			return resolution, fmt.Errorf("PRIM StopPoint resolver is not configured")
+		}
+		resolved, err := resolver.ResolveStopPoint(ctx, monitoringRefsForCandidates(candidates), resolution.lineRef, resolution.destination, candidateIDs)
+		if err != nil {
+			return resolution, fmt.Errorf("failed to resolve StopPoint for line %q and destination %q: %w", resolution.lineRef, resolution.destination, err)
+		}
+		if resolved == "" {
+			return resolution, fmt.Errorf("PRIM StopPoint resolver returned an empty StopPoint")
+		}
+		validCandidate := slices.Contains(candidateIDs, resolved)
+		if !validCandidate {
+			return resolution, fmt.Errorf("PRIM StopPoint resolver returned unexpected StopPoint %q", resolved)
 		}
 		resolution.stationID = resolved
 		return resolution, nil
@@ -195,6 +257,46 @@ func resolveDepartureStation(value, lineRef string) (string, error) {
 	return resolution.stationID, nil
 }
 
+func stopPointCandidateIDs(candidates []stationref.Station) []string {
+	seen := make(map[string]struct{}, len(candidates))
+	ids := make([]string, 0, len(candidates))
+	for _, candidate := range candidates {
+		id := candidate.StopPointID()
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+func monitoringRefsForCandidates(candidates []stationref.Station) []string {
+	seen := make(map[string]struct{}, len(candidates))
+	refs := make([]string, 0, len(candidates))
+	for _, candidate := range candidates {
+		ref := candidate.StopPointID()
+		if zoneID := strings.TrimSpace(candidate.ZoneID); zoneID != "" {
+			if strings.HasPrefix(zoneID, "STIF:StopArea:") {
+				ref = zoneID
+				if !strings.HasSuffix(ref, ":") {
+					ref += ":"
+				}
+			} else {
+				ref = "STIF:StopArea:SP:" + strings.Trim(zoneID, ":") + ":"
+			}
+		}
+		if _, ok := seen[ref]; ok {
+			continue
+		}
+		seen[ref] = struct{}{}
+		refs = append(refs, ref)
+	}
+	sort.Strings(refs)
+	return refs
+}
+
 func completeStationNames(_ *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 	cache, err := stationref.NewCache()
 	if err != nil {
@@ -212,7 +314,8 @@ func completeStationNames(_ *cobra.Command, _ []string, toComplete string) ([]st
 
 func init() {
 	departuresCmd.Flags().StringVarP(&station, "station", "s", "", "Departure station name or PRIM Stop Point ID (required)")
-	departuresCmd.Flags().StringVarP(&direction, "direction", "d", "", "Target direction, line name, or LineRef (optional)")
+	departuresCmd.Flags().StringVarP(&line, "line", "l", "", "Line name or LineRef (optional)")
+	departuresCmd.Flags().StringVarP(&direction, "direction", "d", "", "Destination/direction label; legacy line + destination accepted")
 	_ = departuresCmd.MarkFlagRequired("station")
 	_ = departuresCmd.RegisterFlagCompletionFunc("station", completeStationNames)
 	_ = departuresCmd.RegisterFlagCompletionFunc("direction", completeStationNames)
