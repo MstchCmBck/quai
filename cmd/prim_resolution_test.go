@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MstchCmBck/quai/idfm"
 	stationref "github.com/MstchCmBck/quai/station"
 )
 
@@ -301,9 +302,27 @@ func TestDeparturesCmdExplicitLineAndDestinationFlags(t *testing.T) {
 	resolver := &recordingPRIMResolver{result: "STIF:StopPoint:Q:470739:"}
 	useRecordingPRIMResolver(t, resolver)
 	setDeparturesFlagsWithLine(t, "Montgeron - Crosne", "Goussainville", "D")
+	var fetchedMonitoringRef, fetchedLineRef string
+	previousFetch := fetchDepartures
+	fetchDepartures = func(_ context.Context, apiKey, monitoringRef, lineRef string) ([]idfm.Departure, error) {
+		if apiKey != "test-api-key" {
+			t.Errorf("API key = %q, want test-api-key", apiKey)
+		}
+		fetchedMonitoringRef = monitoringRef
+		fetchedLineRef = lineRef
+		return nil, nil
+	}
+	t.Cleanup(func() { fetchDepartures = previousFetch })
+	output := captureDeparturesOutput(t)
 
 	if err := departuresCmd.RunE(departuresCmd, nil); err != nil {
 		t.Fatalf("departures command error = %v", err)
+	}
+	if fetchedMonitoringRef != "STIF:StopArea:SP:47684:" || fetchedLineRef != lineRef {
+		t.Fatalf("fetch arguments = %q/%q, want resolved StopArea/%q", fetchedMonitoringRef, fetchedLineRef, lineRef)
+	}
+	if !strings.Contains(output.String(), "No departures found.") {
+		t.Fatalf("output = %q, want no-departures message", output.String())
 	}
 	if resolver.calls != 0 || resolver.apiKey != "" {
 		t.Fatalf("PRIM calls = %d, API key = %q; want shared StopArea resolution without PRIM", resolver.calls, resolver.apiKey)
