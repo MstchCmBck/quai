@@ -17,7 +17,11 @@ func New(name string) (StopArea, error) {
 	stop := StopArea{}
 	stop.Name = name
 
-	stations := NewStations()
+	// TODO Stations shouldn't be initialized here
+	stations, err := InitStations()
+	if err != nil {
+		return StopArea{}, err
+	}
 	station, isFound := stations.find(name)
 	if !isFound {
 		err := errors.New("No stations exist with the name " + name)
@@ -27,7 +31,11 @@ func New(name string) (StopArea, error) {
 
 	for _, ref := range station.LineRefs {
 		// TODO We shouldn't initialize lines here
-		line, isFound := lines.find(NewLines(), ref)
+		lines, err := InitLines()
+		if err != nil {
+			return StopArea{}, err
+		}
+		line, isFound := lines.find(ref)
 		if !isFound {
 			continue
 		}

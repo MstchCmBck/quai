@@ -1,6 +1,12 @@
 package prim
 
-type Stations struct {
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+)
+
+type stations struct {
 	stations []station
 }
 
@@ -14,11 +20,22 @@ type station struct {
 	LineRefs []string `json:"line_refs,omitempty"`
 }
 
-func NewStations() Stations {
-	return Stations{}
+func InitStations() (stations, error) {
+	cachepath, err := os.UserCacheDir()
+	if err != nil {
+		return stations{}, err
+	}
+	path := filepath.Join(cachepath, "quai", "stations.json")
+	contents, err := os.ReadFile(path)
+	var st []station
+	err = json.Unmarshal(contents, &st)
+	if err != nil {
+		return stations{}, err
+	}
+	return stations{stations: st}, nil
 }
 
-func (s Stations) find(name string) (station, bool) {
+func (s stations) find(name string) (station, bool) {
 	for _, st := range s.stations {
 		if st.Name == name {
 			return st, true

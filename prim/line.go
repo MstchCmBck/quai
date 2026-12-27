@@ -1,5 +1,11 @@
 package prim
 
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+)
+
 type lines struct {
 	lines []line
 }
@@ -16,8 +22,19 @@ type line struct {
 	Status        string `json:"status"`
 }
 
-func NewLines() lines {
-	return lines{}
+func InitLines() (lines, error) {
+	cachepath, err := os.UserCacheDir()
+	if err != nil {
+		return lines{}, err
+	}
+	path := filepath.Join(cachepath, "quai", "lines.json")
+	contents, err := os.ReadFile(path)
+	var li []line
+	err = json.Unmarshal(contents, &li)
+	if err != nil {
+		return lines{}, err
+	}
+	return lines{lines: li}, nil
 }
 
 func (l line) String() string {
