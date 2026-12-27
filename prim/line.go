@@ -1,9 +1,7 @@
 package prim
 
 import (
-	"encoding/json"
-	"os"
-	"path/filepath"
+	"context"
 )
 
 type lines struct {
@@ -22,25 +20,28 @@ type line struct {
 	Status        string `json:"status"`
 }
 
-func InitLines() (lines, error) {
-	cachepath, err := os.UserCacheDir()
+func InitLines(ctx context.Context) (lines, error) {
+	cache, err := newCache[line]("lines", "referentiel-des-lignes")
 	if err != nil {
 		return lines{}, err
 	}
-	path := filepath.Join(cachepath, "quai", "lines.json")
-	contents, err := os.ReadFile(path)
-	var li []line
-	err = json.Unmarshal(contents, &li)
+
+	ls, err := cache.load()
 	if err != nil {
 		return lines{}, err
 	}
-	return lines{lines: li}, nil
+
+	if len(ls) == 0 {
+		cache.fetch(ctx)
+	}
+	return lines{lines: ls}, nil
 }
 
 func (l line) String() string {
 	return ""
 }
 
+// Return the line that match the given name
 func (l lines) find(name string) (line, bool) {
 	for _, li := range l.lines {
 		if li.Name == name {

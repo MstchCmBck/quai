@@ -1,9 +1,7 @@
 package prim
 
 import (
-	"encoding/json"
-	"os"
-	"path/filepath"
+	"context"
 )
 
 type stations struct {
@@ -20,17 +18,19 @@ type station struct {
 	LineRefs []string `json:"line_refs,omitempty"`
 }
 
-func InitStations() (stations, error) {
-	cachepath, err := os.UserCacheDir()
+func InitStations(ctx context.Context) (stations, error) {
+	cache, err := newCache[station]("stations", "arrets")
 	if err != nil {
 		return stations{}, err
 	}
-	path := filepath.Join(cachepath, "quai", "stations.json")
-	contents, err := os.ReadFile(path)
-	var st []station
-	err = json.Unmarshal(contents, &st)
+
+	st, err := cache.load()
 	if err != nil {
 		return stations{}, err
+	}
+
+	if len(st) == 0 {
+		cache.fetch(ctx)
 	}
 	return stations{stations: st}, nil
 }

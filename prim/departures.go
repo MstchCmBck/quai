@@ -1,6 +1,7 @@
 package prim
 
 import (
+	"context"
 	"errors"
 	"strings"
 )
@@ -13,12 +14,12 @@ type StopArea struct {
 }
 
 // Initialize a new Departures from a unique StopArea identifier
-func New(name string) (StopArea, error) {
+func New(name string, ctx context.Context) (StopArea, error) {
 	stop := StopArea{}
 	stop.Name = name
 
 	// TODO Stations shouldn't be initialized here
-	stations, err := InitStations()
+	stations, err := InitStations(ctx)
 	if err != nil {
 		return StopArea{}, err
 	}
@@ -31,7 +32,7 @@ func New(name string) (StopArea, error) {
 
 	for _, ref := range station.LineRefs {
 		// TODO We shouldn't initialize lines here
-		lines, err := InitLines()
+		lines, err := InitLines(ctx)
 		if err != nil {
 			return StopArea{}, err
 		}
