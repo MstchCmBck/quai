@@ -1,6 +1,9 @@
 package prim
 
-import "strings"
+import (
+	"errors"
+	"strings"
+)
 
 // Represent
 type StopArea struct {
@@ -10,15 +13,33 @@ type StopArea struct {
 }
 
 // Initialize a new Departures from a unique StopArea identifier
-func New(name string) StopArea {
+func New(name string) (StopArea, error) {
 	stop := StopArea{}
 	stop.Name = name
-	// TODO find the id from the name
-	stop.id = ""
-	// TODO find the lines from id
-	stop.lines = make([]line, 0)
 
-	return stop
+	stations := NewStations()
+	station, isFound := stations.find(name)
+	if !isFound {
+		err := errors.New("No stations exist with the name " + name)
+		return StopArea{}, err
+	}
+	stop.id = station.ID
+
+	for _, ref := range station.LineRefs {
+		// TODO We shouldn't initialize lines here
+		line, isFound := lines.find(NewLines(), ref)
+		if !isFound {
+			continue
+		}
+		stop.lines = append(stop.lines, line)
+	}
+
+	if len(stop.lines) == 0 {
+		err := errors.New("Stations " + name + " doesn't have any line.")
+		return StopArea{}, err
+	}
+
+	return stop, nil
 }
 
 // Display in a string all the
