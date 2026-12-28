@@ -78,15 +78,14 @@ func (c cache[T]) save(content []T, filename string) error {
 		return err
 	}
 
-	fname := filepath.Join(c.dir, filename)
-
-	dir := filepath.Dir(fname)
+	dir := filepath.Dir(c.dir)
 	err = os.MkdirAll(dir, 0o700)
 	if err != nil {
 		return err
 	}
 
-	file, err := os.Create(c.dir)
+	fname := filepath.Join(c.dir, filename+".json")
+	file, err := os.Create(fname)
 	if err != nil {
 		return err
 	}
