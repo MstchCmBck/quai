@@ -2,6 +2,7 @@ package departures
 
 import (
 	"context"
+	"net/url"
 	"strings"
 )
 
@@ -26,23 +27,25 @@ type lineJson struct {
 }
 
 func InitLines(ctx context.Context) error {
-	cache, err := newCache[lineJson]("lines", "referentiel-des-lignes")
+	cache, err := newCache[lineJson]()
 	if err != nil {
 		return err
 	}
 
-	lines, err := cache.load()
+	lines, err := cache.load("lines")
 	if err != nil {
 		return err
 	}
 
 	if len(lines) == 0 {
-		err := cache.fetch(ctx)
-		if err != nil {
-			return err
-		}
+		requesturl, err := url.JoinPath(
+			"https://data.iledefrance-mobilites.fr/api/explore/v2.1/",
+			"catalog/datasets",
+			"arrets",
+			"exports",
+			"json")
 
-		lines, err = cache.load()
+		lines, err = cache.fetch(requesturl, ctx)
 		if err != nil {
 			return err
 		}

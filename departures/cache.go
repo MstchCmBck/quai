@@ -6,28 +6,27 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"time"
 )
 
 type cache[T any] struct {
-	filepath    string
-	datasetname string
+	dir string
 }
 
-func newCache[T any](filename, datasetname string) (cache[T], error) {
+func newCache[T any]() (cache[T], error) {
 	cachepath, err := os.UserCacheDir()
 	if err != nil {
 		return cache[T]{}, err
 	}
-	path := filepath.Join(cachepath, "quai", filename+".json")
-	return cache[T]{filepath: path, datasetname: datasetname}, nil
+	path := filepath.Join(cachepath, "quai")
+	return cache[T]{dir: path}, nil
 }
 
-func (c cache[T]) load() ([]T, error) {
-	contents, err := os.ReadFile(c.filepath)
+func (c cache[T]) load(filename string) ([]T, error) {
+	filepath := filepath.Join(c.dir, filename)
+	contents, err := os.ReadFile(filepath)
 	if err != nil || len(contents) == 0 {
 		var r []T
 		return r, nil
@@ -41,63 +40,53 @@ func (c cache[T]) load() ([]T, error) {
 	return li, nil
 }
 
-func (c cache[T]) fetch(ctx context.Context) error {
+func (c cache[T]) fetch(url string, ctx context.Context) ([]T, error) {
 	client := http.Client{Timeout: 30 * time.Second}
-
-	requesturl, err := url.JoinPath(
-		"https://data.iledefrance-mobilites.fr/api/explore/v2.1/",
-		"catalog/datasets",
-		c.datasetname,
-		"exports",
-		"json")
-	if err != nil {
-		return err
-	}
 
 	var records []T
 	req, err := http.NewRequestWithContext(
 		ctx,
 		http.MethodGet,
-		requesturl,
+		url,
 		nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	response, err := client.Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer response.Body.Close()
 
 	if response.StatusCode != http.StatusOK {
 		err := errors.New("Unexpected HTTP status: ")
-		return err
+		return nil, err
 	}
 
 	err = json.UnmarshalRead(response.Body, &records)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	c.save(records)
-
-	return err
+	return records, nil
 }
 
-func (c cache[T]) save(content []T) error {
+func (c cache[T]) save(content []T, filename string) error {
 	b, err := json.Marshal(content, jsontext.Multiline(true))
 	if err != nil {
 		return err
 	}
 
-	dir := filepath.Dir(c.filepath)
+	fname := filepath.Join(c.dir, filename)
+
+	dir := filepath.Dir(fname)
 	err = os.MkdirAll(dir, 0o700)
 	if err != nil {
 		return err
 	}
 
-	file, err := os.Create(c.filepath)
+	file, err := os.Create(c.dir)
 	if err != nil {
 		return err
 	}
