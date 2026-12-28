@@ -26,7 +26,12 @@ func New(name string, ctx context.Context) (Departures, error) {
 		return Departures{}, err
 	}
 
-	return Departures{station: station}, nil
+	departures, err := getAllDepartures(station)
+	if err != nil {
+		return Departures{}, err
+	}
+
+	return Departures{station: station, departures: departures}, nil
 }
 
 // Formats all departures for the station grouped under each of its lines,
