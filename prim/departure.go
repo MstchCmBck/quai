@@ -2,6 +2,7 @@ package prim
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"net/http"
 	"net/url"
@@ -28,7 +29,7 @@ type departure struct {
 func getAllDepartures(station station, ctx context.Context) ([]departure, error) {
 	var departs []departure
 	for _, line := range station.lines {
-		d, err := getRequest(station.id, line.id)
+		d, err := getRequest(station.id, line.id, ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -36,6 +37,60 @@ func getAllDepartures(station station, ctx context.Context) ([]departure, error)
 	}
 	return nil, nil
 }
+
+type stopMonitoringResponse struct {
+	Siri struct {
+		ServiceDelivery struct {
+			StopMonitoringDelivery siriCollection[stopMonitoringDelivery] `json:"StopMonitoringDelivery"`
+		} `json:"ServiceDelivery"`
+	} `json:"Siri"`
+}
+
+type stopMonitoringDelivery struct {
+	MonitoredStopVisit siriCollection[visit] `json:"MonitoredStopVisit"`
+}
+
+// siriCollection accepts either one SIRI object or an array of objects.
+type siriCollection[T any] []T
+
+// Monitored stop visit.
+type visit struct {
+	MonitoredVehicleJourney vehicleJourney `json:"MonitoredVehicleJourney"`
+}
+
+// Subset of a SIRI monitored journey used for StopPoint disambiguation.
+type vehicleJourney struct {
+	LineRef           reference     `json:"LineRef"`
+	DestinationName   references    `json:"DestinationName"`
+	MonitoredCall     monitoredCall `json:"MonitoredCall"`
+	VehicleFeatureRef references    `json:"VehicleFeatureRef"`
+}
+
+// Destination and physical quay for a visit.
+type monitoredCall struct {
+	DestinationDisplay      references     `json:"DestinationDisplay"`
+	DepartureStopAssignment stopAssignment `json:"DepartureStopAssignment"`
+	ArrivalStopAssignment   stopAssignment `json:"ArrivalStopAssignment"`
+	ArrivalPlatformName     reference      `json:"ArrivalPlatformName"`
+	AimedArrivalTime        string         `json:"AimedArrivalTime"`
+	AimedDepartureTime      string         `json:"AimedDepartureTime"`
+	ExpectedArrivalTime     string         `json:"ExpectedArrivalTime"`
+	ExpectedDepartureTime   string         `json:"ExpectedDepartureTime"`
+	ArrivalStatus           string         `json:"ArrivalStatus"`
+}
+
+// Quay assigned to a monitored call.
+type stopAssignment struct {
+	ExpectedQuayRef reference `json:"ExpectedQuayRef"`
+}
+
+// SIRI reference value.
+type reference struct {
+	Value string `json:"value"`
+}
+
+// SIRI value-or-array-of-values field.
+type references []string
 
 // Retrieve the []departure from a GET REST request
 func getRequest(stopAreaRef, lineRef string, ctx context.Context) ([]departure, error) {
@@ -56,8 +111,7 @@ func getRequest(stopAreaRef, lineRef string, ctx context.Context) ([]departure, 
 	query.Set("LineRef", lineRef)
 	parsed.RawQuery = query.Encode()
 
-	req, err := http.NewRequestWithContext(
-		ctx,
+	req, err := http.NewRequestWithContext(ctx,
 		http.MethodGet,
 		parsed.String(),
 		nil)
@@ -82,7 +136,62 @@ func getRequest(stopAreaRef, lineRef string, ctx context.Context) ([]departure, 
 		return nil, errors.New("Get request on endpoint StopMonitoring fails")
 	}
 
-	return nil, nil
+	var delivery stopMonitoringResponse
+	err = json.UnmarshalRead(response.Body, &delivery)
+	if err != nil {
+		return nil, err
+	}
+
+	var visits []visit
+	for _, d := range delivery.Siri.ServiceDelivery.StopMonitoringDelivery {
+		visits = append(visits, d.MonitoredStopVisit...)
+	}
+
+	var departures []departure
+	for _, v := range visits {
+		aimedArrivalTime, err := time.Parse(
+			time.RFC3339,
+			v.MonitoredVehicleJourney.MonitoredCall.AimedArrivalTime)
+		if err != nil {
+			return nil, err
+		}
+
+		aimedDepartureTime, err := time.Parse(
+			time.RFC3339,
+			v.MonitoredVehicleJourney.MonitoredCall.AimedDepartureTime)
+		if err != nil {
+			return nil, err
+		}
+
+		expectedArrivalTime, err := time.Parse(
+			time.RFC3339,
+			v.MonitoredVehicleJourney.MonitoredCall.ExpectedArrivalTime)
+		if err != nil {
+			return nil, err
+		}
+
+		expectedDepartureTime, err := time.Parse(
+			time.RFC3339,
+			v.MonitoredVehicleJourney.MonitoredCall.ExpectedDepartureTime)
+		if err != nil {
+			return nil, err
+		}
+
+		d := departure{
+			line:                  line{},
+			destination:           v.MonitoredVehicleJourney.DestinationName[0],
+			platform:              v.MonitoredVehicleJourney.MonitoredCall.ArrivalPlatformName.Value,
+			status:                v.MonitoredVehicleJourney.MonitoredCall.ArrivalStatus,
+			vehiculeFeature:       v.MonitoredVehicleJourney.VehicleFeatureRef[0],
+			aimedArrivalTime:      aimedArrivalTime,
+			aimedDepartureTime:    aimedDepartureTime,
+			expectedArrivalTime:   expectedArrivalTime,
+			expectedDepartureTime: expectedDepartureTime,
+		}
+		departures = append(departures, d)
+	}
+
+	return departures, nil
 }
 
 // Formats a single departure's destination, platform, rolling-stock info,

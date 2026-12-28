@@ -70,25 +70,25 @@ func (r *References) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// StopAssignment contains the quay assigned to a monitored call.
-type StopAssignment struct {
-	ExpectedQuayRef Reference `json:"ExpectedQuayRef"`
-}
-
-// MonitoredCall contains the destination and physical quay for a visit.
-type MonitoredCall struct {
-	DestinationDisplay      References     `json:"DestinationDisplay"`
-	DepartureStopAssignment StopAssignment `json:"DepartureStopAssignment"`
-	ArrivalStopAssignment   StopAssignment `json:"ArrivalStopAssignment"`
-}
-
+// // StopAssignment contains the quay assigned to a monitored call.
+// type StopAssignment struct {
+// 	ExpectedQuayRef Reference `json:"ExpectedQuayRef"`
+// }
+//
+// // MonitoredCall contains the destination and physical quay for a visit.
+// type MonitoredCall struct {
+// 	DestinationDisplay      References     `json:"DestinationDisplay"`
+// 	DepartureStopAssignment StopAssignment `json:"DepartureStopAssignment"`
+// 	ArrivalStopAssignment   StopAssignment `json:"ArrivalStopAssignment"`
+// }
+//
 // VehicleJourney is the subset of a SIRI monitored journey used for
 // StopPoint disambiguation.
-type VehicleJourney struct {
-	LineRef         Reference     `json:"LineRef"`
-	DestinationName References    `json:"DestinationName"`
-	MonitoredCall   MonitoredCall `json:"MonitoredCall"`
-}
+// type VehicleJourney struct {
+// 	LineRef         Reference     `json:"LineRef"`
+// 	DestinationName References    `json:"DestinationName"`
+// 	MonitoredCall   MonitoredCall `json:"MonitoredCall"`
+// }
 
 // Visit is a monitored stop visit.
 type Visit struct {
@@ -148,7 +148,7 @@ func withAPIKeyRedirectProtection(client *http.Client) *http.Client {
 }
 
 // siriCollection accepts either one SIRI object or an array of objects.
-type siriCollection[T any] []T
+// type siriCollection[T any] []T
 
 func (c *siriCollection[T]) UnmarshalJSON(data []byte) error {
 	data = bytes.TrimSpace(data)
@@ -175,17 +175,17 @@ func (c *siriCollection[T]) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-type stopMonitoringDelivery struct {
-	MonitoredStopVisit siriCollection[Visit] `json:"MonitoredStopVisit"`
-}
+// type stopMonitoringDelivery struct {
+// 	MonitoredStopVisit siriCollection[Visit] `json:"MonitoredStopVisit"`
+// }
 
-type stopMonitoringResponse struct {
-	Siri struct {
-		ServiceDelivery struct {
-			StopMonitoringDelivery siriCollection[stopMonitoringDelivery] `json:"StopMonitoringDelivery"`
-		} `json:"ServiceDelivery"`
-	} `json:"Siri"`
-}
+// type stopMonitoringResponse struct {
+// 	Siri struct {
+// 		ServiceDelivery struct {
+// 			StopMonitoringDelivery siriCollection[stopMonitoringDelivery] `json:"StopMonitoringDelivery"`
+// 		} `json:"ServiceDelivery"`
+// 	} `json:"Siri"`
+// }
 
 // StopMonitoring retrieves and decodes visits for one monitoring reference.
 func (c *Client) StopMonitoring(ctx context.Context, monitoringRef string) ([]Visit, error) {
@@ -230,11 +230,11 @@ func (c *Client) StopMonitoring(ctx context.Context, monitoringRef string) ([]Vi
 		return nil, fmt.Errorf("decode StopMonitoring response: %w", err)
 	}
 
-	var visits []Visit
-	for _, stopMonitoringDelivery := range delivery.Siri.ServiceDelivery.StopMonitoringDelivery {
-		visits = append(visits, stopMonitoringDelivery.MonitoredStopVisit...)
-	}
-	return visits, nil
+	// var visits []Visit
+	// for _, stopMonitoringDelivery := range delivery.Siri.ServiceDelivery.StopMonitoringDelivery {
+	// 	visits = append(visits, stopMonitoringDelivery.MonitoredStopVisit...)
+	// }
+	return nil, nil
 }
 
 // ResolveStopPoint selects the unique cached StopPoint matching a line and
