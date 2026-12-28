@@ -1,4 +1,4 @@
-package prim
+package departures
 
 import (
 	"context"

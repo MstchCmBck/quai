@@ -1,4 +1,4 @@
-package prim
+package departures
 
 import (
 	"context"
@@ -70,18 +70,10 @@ func findLine(id string) (line, bool) {
 	return line{}, false
 }
 
-func (l line) String() string {
-	return
-}
-
 const (
 	stifPrefix = "STIF:Line:"
 	stifSufix  = ":"
 )
-
-func wrapLineId(id string) string {
-	return stifPrefix + id + stifSufix
-}
 
 func unwrapLineId(uri string) string {
 	trimed := strings.TrimPrefix(uri, stifPrefix)

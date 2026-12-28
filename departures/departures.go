@@ -1,4 +1,4 @@
-package prim
+package departures
 
 import (
 	"context"
@@ -26,7 +26,7 @@ func New(name string, ctx context.Context) (Departures, error) {
 		return Departures{}, err
 	}
 
-	departures, err := getAllDepartures(station)
+	departures, err := getAllDepartures(station, ctx)
 	if err != nil {
 		return Departures{}, err
 	}
