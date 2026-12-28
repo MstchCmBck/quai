@@ -19,18 +19,18 @@ func New(name string, ctx context.Context) (Departures, error) {
 	stop.Name = name
 
 	// TODO Stations shouldn't be initialized here
-	stations, err := InitStations(ctx)
+	err := InitStations(ctx)
 	if err != nil {
 		return Departures{}, err
 	}
-	station, isFound := stations.find(name)
+	station, isFound := findStation(name)
 	if !isFound {
 		err := errors.New("No stations exist with the name " + name)
 		return Departures{}, err
 	}
-	stop.id = station.ID
+	stop.id = station.id
 
-	for _, ref := range station.LineRefs {
+	for _, ref := range station.lines {
 		// TODO We shouldn't initialize lines here
 		lines, err := InitLines(ctx)
 		if err != nil {
