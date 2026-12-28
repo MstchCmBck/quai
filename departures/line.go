@@ -41,11 +41,16 @@ func InitLines(ctx context.Context) error {
 		requesturl, err := url.JoinPath(
 			"https://data.iledefrance-mobilites.fr/api/explore/v2.1/",
 			"catalog/datasets",
-			"arrets",
+			"referentiel-des-lignes",
 			"exports",
 			"json")
 
 		lines, err = cache.fetch(requesturl, ctx)
+		if err != nil {
+			return err
+		}
+
+		err = cache.save(lines, "lines")
 		if err != nil {
 			return err
 		}
