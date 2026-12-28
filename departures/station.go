@@ -3,6 +3,7 @@ package departures
 import (
 	"context"
 	"net/url"
+	"strings"
 )
 
 // Normalized domain model returned by lookups.
@@ -18,13 +19,12 @@ var stationDatabase []stationJson
 
 // Record in the Île-de-France Mobilités (IDFM) referential.
 type stationJson struct {
-	ID     string   `json:"id"`
-	Name   string   `json:"name"`
-	Type   string   `json:"type"`
-	Town   string   `json:"town"`
-	ZoneID string   `json:"zone_id"`
-	Stops  []string `json:"stops"`
-	Lines  []string `json:"lines,omitempty"`
+	ID    string   `json:"id"`
+	Name  string   `json:"name"`
+	Type  string   `json:"type"`
+	Town  string   `json:"town"`
+	Stops []string `json:"stops"`
+	Lines []string `json:"lines,omitempty"`
 }
 
 // datasetRecord mirrors the fields used from the IDFM JSON export.
@@ -40,7 +40,7 @@ type arretJson struct {
 // dataset.
 type lineStopRecord struct {
 	LineRef      string `json:"line"`
-	StopPointRef string `json:"siri_stoppointref"`
+	StopPointRef string `json:"stopPoint"`
 }
 
 // Initializes the station cache and populates the in-memory database.
@@ -102,6 +102,8 @@ func initArrets(ctx context.Context) ([]arretJson, error) {
 		return nil, err
 	}
 
+	cache.save(arrets, "arrets")
+
 	return arrets, nil
 }
 
@@ -124,7 +126,32 @@ func initLineStop(ctx context.Context) ([]lineStopRecord, error) {
 		return nil, err
 	}
 
+	cache.save(linerefs, "unformatedlinerefs")
+
+	var formated []lineStopRecord
+	for _, l := range linerefs {
+		f := lineStopRecord{
+			LineRef:      unwrapLineRef(l.LineRef),
+			StopPointRef: unwrapStopPointRef(l.StopPointRef),
+		}
+		formated = append(formated, f)
+	}
+
+	cache.save(formated, "linerefs")
+
 	return linerefs, nil
+}
+
+func unwrapLineRef(ref string) string {
+	trimed := strings.TrimPrefix(ref, "STIF:Line::")
+	trimed = strings.TrimSuffix(trimed, ":")
+	return trimed
+}
+
+func unwrapStopPointRef(ref string) string {
+	trimed := strings.TrimPrefix(ref, "STIF:StopPoint:Q:")
+	trimed = strings.TrimSuffix(trimed, ":")
+	return trimed
 }
 
 func generateStations(arrets []arretJson, lines []lineStopRecord) []stationJson {
@@ -163,12 +190,11 @@ func generateStations(arrets []arretJson, lines []lineStopRecord) []stationJson 
 		st, exists := stationsByKey[stationKey]
 		if !exists {
 			st = &stationJson{
-				ID:     stationKey,
-				Name:   a.Name,
-				Type:   a.Type,
-				Town:   a.Town,
-				ZoneID: a.StopAreaRef,
-				Stops:  []string{},
+				ID:    stationKey,
+				Name:  a.Name,
+				Type:  a.Type,
+				Town:  a.Town,
+				Stops: []string{},
 			}
 			stationsByKey[stationKey] = st
 			stationOrder = append(stationOrder, stationKey)

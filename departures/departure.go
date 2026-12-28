@@ -35,7 +35,7 @@ func getAllDepartures(station station, ctx context.Context) ([]departure, error)
 		}
 		departs = append(departs, d...)
 	}
-	return nil, nil
+	return departs, nil
 }
 
 type stopMonitoringResponse struct {
