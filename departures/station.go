@@ -18,32 +18,22 @@ var stationDatabase []stationJson
 
 // Record in the Île-de-France Mobilités (IDFM) referential.
 type stationJson struct {
-	ID       string   `json:"id"`
-	Name     string   `json:"name"`
-	Type     string   `json:"type"`
-	Town     string   `json:"town"`
-	ZoneID   string   `json:"zone_id"`
-	LineRefs []string `json:"line_refs,omitempty"`
+	ID     string   `json:"id"`
+	Name   string   `json:"name"`
+	Type   string   `json:"type"`
+	Town   string   `json:"town"`
+	ZoneID string   `json:"zone_id"`
+	Stops  []string `json:"stops"`
+	Lines  []string `json:"lines,omitempty"`
 }
 
 // datasetRecord mirrors the fields used from the IDFM JSON export.
 type arretJson struct {
-	ID     string `json:"arrid"`
-	Name   string `json:"arrname"`
-	Type   string `json:"arrtype"`
-	Town   string `json:"arrtown"`
-	ZoneID string `json:"zdaid"`
-}
-
-// Return a partially initialized stationsJson
-func (a arretJson) toStation() stationJson {
-	return stationJson{
-		ID:     a.ID,
-		Name:   a.Name,
-		Type:   a.Name,
-		Town:   a.Town,
-		ZoneID: a.ZoneID,
-	}
+	StopPointRef string `json:"arrid"`
+	Name         string `json:"arrname"`
+	Type         string `json:"arrtype"`
+	Town         string `json:"arrtown"`
+	StopAreaRef  string `json:"zdaid"`
 }
 
 // lineStopRecord mirrors the fields used from the IDFM real-time perimeter
@@ -83,12 +73,7 @@ func InitStations(ctx context.Context) error {
 		return nil
 	}
 
-	for _, a := range arrets {
-		st := a.toStation()
-		st.attachLineByRef(lineStops)
-
-		stationDatabase = append(stationDatabase, st)
-	}
+	stationDatabase = generateStations(arrets, lineStops)
 
 	err = stationCache.save(stationDatabase, "stations")
 	if err != nil {
@@ -142,7 +127,78 @@ func initLineStop(ctx context.Context) ([]lineStopRecord, error) {
 	return linerefs, nil
 }
 
-func (s stationJson) attachLineByRef(lines []lineStopRecord) {
+func generateStations(arrets []arretJson, lines []lineStopRecord) []stationJson {
+	// Map each StopPointRef (arrid) to its unique LineRefs.
+	linesByStop := make(map[string][]string)
+	seenLinesByStop := make(map[string]map[string]struct{})
+
+	for _, l := range lines {
+		if l.StopPointRef == "" || l.LineRef == "" {
+			continue
+		}
+		if seenLinesByStop[l.StopPointRef] == nil {
+			seenLinesByStop[l.StopPointRef] = make(map[string]struct{})
+		}
+		if _, exists := seenLinesByStop[l.StopPointRef][l.LineRef]; !exists {
+			seenLinesByStop[l.StopPointRef][l.LineRef] = struct{}{}
+			linesByStop[l.StopPointRef] = append(linesByStop[l.StopPointRef], l.LineRef)
+		}
+	}
+
+	// Group arrets into deduplicated stations (keyed by zdaid, fallback to arrid).
+	stationsByKey := make(map[string]*stationJson)
+	stationOrder := make([]string, 0)
+	seenStopsByStation := make(map[string]map[string]struct{})
+	seenLinesByStation := make(map[string]map[string]struct{})
+
+	for _, a := range arrets {
+		stationKey := a.StopAreaRef
+		if stationKey == "" {
+			stationKey = a.StopPointRef
+		}
+		if stationKey == "" {
+			continue
+		}
+
+		st, exists := stationsByKey[stationKey]
+		if !exists {
+			st = &stationJson{
+				ID:     stationKey,
+				Name:   a.Name,
+				Type:   a.Type,
+				Town:   a.Town,
+				ZoneID: a.StopAreaRef,
+				Stops:  []string{},
+			}
+			stationsByKey[stationKey] = st
+			stationOrder = append(stationOrder, stationKey)
+			seenStopsByStation[stationKey] = make(map[string]struct{})
+			seenLinesByStation[stationKey] = make(map[string]struct{})
+		}
+
+		// Add unique stop point ref to station.Stops.
+		if a.StopPointRef != "" {
+			if _, seen := seenStopsByStation[stationKey][a.StopPointRef]; !seen {
+				seenStopsByStation[stationKey][a.StopPointRef] = struct{}{}
+				st.Stops = append(st.Stops, a.StopPointRef)
+			}
+
+			// Merge unique lines served by this stop point into station.Lines.
+			for _, lineRef := range linesByStop[a.StopPointRef] {
+				if _, seen := seenLinesByStation[stationKey][lineRef]; !seen {
+					seenLinesByStation[stationKey][lineRef] = struct{}{}
+					st.Lines = append(st.Lines, lineRef)
+				}
+			}
+		}
+	}
+
+	result := make([]stationJson, 0, len(stationOrder))
+	for _, key := range stationOrder {
+		result = append(result, *stationsByKey[key])
+	}
+
+	return result
 }
 
 // Searches database for an exact match on Name and returns
@@ -152,7 +208,7 @@ func findStation(name string) (station, bool) {
 	for _, s := range stationDatabase {
 		if s.Name == name {
 			var lines []line
-			for _, ref := range s.LineRefs {
+			for _, ref := range s.Lines {
 				l, isFound := findLine(ref)
 				if isFound {
 					lines = append(lines, l)
