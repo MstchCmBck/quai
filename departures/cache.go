@@ -46,9 +46,10 @@ func (c cache[T]) fetch(ctx context.Context) error {
 
 	requesturl, err := url.JoinPath(
 		"https://data.iledefrance-mobilites.fr/api/explore/v2.1/",
-		"catalog/dataset",
+		"catalog/datasets",
 		c.datasetname,
-		"export/json")
+		"exports",
+		"json")
 	if err != nil {
 		return err
 	}
