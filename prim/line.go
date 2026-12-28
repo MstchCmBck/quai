@@ -2,14 +2,19 @@ package prim
 
 import (
 	"context"
+	"strings"
 )
 
-type lines struct {
-	lines []line
+type line struct {
+	id   string
+	name string
+	mode string
 }
 
-// Line is a line in the IDFM line referential.
-type line struct {
+var lineDatabase []lineJson
+
+// Line is a lineJson in the IDFM lineJson referential.
+type lineJson struct {
 	ID            string `json:"id_line"`
 	Name          string `json:"name_line"`
 	ShortName     string `json:"shortname_line"`
@@ -20,33 +25,70 @@ type line struct {
 	Status        string `json:"status"`
 }
 
-func InitLines(ctx context.Context) (lines, error) {
-	cache, err := newCache[line]("lines", "referentiel-des-lignes")
+func InitLines(ctx context.Context) error {
+	cache, err := newCache[lineJson]("lines", "referentiel-des-lignes")
 	if err != nil {
-		return lines{}, err
+		return err
 	}
 
-	ls, err := cache.load()
+	lines, err := cache.load()
 	if err != nil {
-		return lines{}, err
+		return err
 	}
 
-	if len(ls) == 0 {
-		cache.fetch(ctx)
+	if len(lines) == 0 {
+		err := cache.fetch(ctx)
+		if err != nil {
+			return err
+		}
+
+		lines, err = cache.load()
+		if err != nil {
+			return err
+		}
 	}
-	return lines{lines: ls}, nil
+
+	lineDatabase = lines
+	return nil
 }
 
 func (l line) String() string {
-	return ""
+	return l.mode + " line " + l.name
 }
 
 // Return the line that match the given name
-func (l lines) find(name string) (line, bool) {
-	for _, li := range l.lines {
-		if li.Name == name {
-			return li, true
+func findLine(id string) (line, bool) {
+	for _, l := range lineDatabase {
+		if l.ID == unwrapLineId(id) {
+			return line{
+				id:   id,
+				name: l.resolveName(),
+				mode: l.TransportMode,
+			}, true
 		}
 	}
 	return line{}, false
+}
+
+func (l line) String() string {
+	return
+}
+
+const (
+	stifPrefix = "STIF:Line:"
+	stifSufix  = ":"
+)
+
+func wrapLineId(id string) string {
+	return stifPrefix + id + stifSufix
+}
+
+func unwrapLineId(uri string) string {
+	trimed := strings.TrimPrefix(uri, stifPrefix)
+	trimed = strings.TrimSuffix(trimed, stifSufix)
+	return trimed
+}
+
+func (l lineJson) resolveName() string {
+	return l.Network + " " + l.Name
 }
