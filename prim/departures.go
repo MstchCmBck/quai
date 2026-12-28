@@ -6,14 +6,15 @@ import (
 	"strings"
 )
 
-// Represent
+// Holds a station and the departures collected for it across its lines.
 type Departures struct {
 	station    station
-	departures string
+	departures []departure
 }
 
-// Initialize a new Departures from a unique StopArea identifier
+// Initializes a Departures value for the station matching name.
 func New(name string, ctx context.Context) (Departures, error) {
+	// Ensure station data is loaded before looking up the requested station.
 	err := InitStations(ctx)
 	if err != nil {
 		return Departures{}, err
@@ -28,16 +29,38 @@ func New(name string, ctx context.Context) (Departures, error) {
 	return Departures{station: station}, nil
 }
 
-// Display in a string all the
-// Each departures is print on its line
+// Formats all departures for the station grouped under each of its lines,
+// preserving the order of lines defined on the station.
 func (d Departures) String() string {
 	var b strings.Builder
 	b.WriteString("Next departures from station ")
 	b.WriteString(d.station.String())
 	b.WriteString(":\n")
 
+	// Index departures by line ID in a single pass
+	// so we don't rescan d.departures per line.
+	byLine := make(map[string][]departure, len(d.station.lines))
+	for _, depart := range d.departures {
+		byLine[depart.line.id] = append(byLine[depart.line.id], depart)
+	}
+
 	for _, line := range d.station.lines {
-		b.WriteString(line.String())
+		b.WriteString("\nLine:")
+		b.WriteString(line.name)
+		b.WriteString(":\n")
+
+		departs := byLine[line.id]
+		if len(departs) == 0 {
+			b.WriteString("  No departures\n")
+			continue
+		}
+
+		// Indent each departure under its line and terminate with a newline.
+		for _, depart := range departs {
+			b.WriteString("  ")
+			b.WriteString(depart.String())
+			b.WriteString("\n")
+		}
 	}
 
 	return b.String()
