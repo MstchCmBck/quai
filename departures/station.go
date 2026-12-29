@@ -102,7 +102,10 @@ func initArrets(ctx context.Context) ([]arretJson, error) {
 		return nil, err
 	}
 
-	cache.save(arrets, "arrets")
+	err = cache.save(arrets, "arrets")
+	if err != nil {
+		return nil, err
+	}
 
 	return arrets, nil
 }
