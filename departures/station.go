@@ -129,7 +129,10 @@ func initLineStop(ctx context.Context) ([]lineStopRecord, error) {
 		return nil, err
 	}
 
-	cache.save(linerefs, "unformatedlinerefs")
+	err = cache.save(linerefs, "unformatedlinerefs")
+	if err != nil {
+		return nil, err
+	}
 
 	var formated []lineStopRecord
 	for _, l := range linerefs {
@@ -140,7 +143,10 @@ func initLineStop(ctx context.Context) ([]lineStopRecord, error) {
 		formated = append(formated, f)
 	}
 
-	cache.save(formated, "linerefs")
+	err = cache.save(formated, "linerefs")
+	if err != nil {
+		return nil, err
+	}
 
 	return formated, nil
 }
