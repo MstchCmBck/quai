@@ -61,14 +61,14 @@ type visit struct {
 // Subset of a SIRI monitored journey used for StopPoint disambiguation.
 type vehicleJourney struct {
 	LineRef           reference     `json:"LineRef"`
-	DestinationName   references    `json:"DestinationName"`
+	DestinationName   []reference   `json:"DestinationName"`
 	MonitoredCall     monitoredCall `json:"MonitoredCall"`
 	VehicleFeatureRef references    `json:"VehicleFeatureRef"`
 }
 
 // Destination and physical quay for a visit.
 type monitoredCall struct {
-	DestinationDisplay      references     `json:"DestinationDisplay"`
+	DestinationDisplay      []reference    `json:"DestinationDisplay"`
 	DepartureStopAssignment stopAssignment `json:"DepartureStopAssignment"`
 	ArrivalStopAssignment   stopAssignment `json:"ArrivalStopAssignment"`
 	ArrivalPlatformName     reference      `json:"ArrivalPlatformName"`
@@ -179,7 +179,7 @@ func getRequest(stopAreaRef, lineRef string, ctx context.Context) ([]departure, 
 
 		d := departure{
 			line:                  line{},
-			destination:           v.MonitoredVehicleJourney.DestinationName[0],
+			destination:           v.MonitoredVehicleJourney.DestinationName[0].Value,
 			platform:              v.MonitoredVehicleJourney.MonitoredCall.ArrivalPlatformName.Value,
 			status:                v.MonitoredVehicleJourney.MonitoredCall.ArrivalStatus,
 			vehiculeFeature:       v.MonitoredVehicleJourney.VehicleFeatureRef[0],
