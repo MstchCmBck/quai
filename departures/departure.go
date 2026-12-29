@@ -1,6 +1,7 @@
 package departures
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -54,8 +55,33 @@ type stopMonitoringDelivery struct {
 	MonitoredStopVisit siriCollection[visit] `json:"MonitoredStopVisit"`
 }
 
-// siriCollection accepts either one SIRI object or an array of objects.
+// siriCollection accepts a single SIRI value or an array of values.
+// Null and empty input unmarshal to nil.
 type siriCollection[T any] []T
+
+func (c *siriCollection[T]) UnmarshalJSON(data []byte) error {
+	data = bytes.TrimSpace(data)
+	if len(data) == 0 || bytes.Equal(data, []byte("null")) {
+		*c = nil
+		return nil
+	}
+
+	if data[0] == '[' {
+		var items []T
+		if err := json.Unmarshal(data, &items); err != nil {
+			return err
+		}
+		*c = items
+		return nil
+	}
+
+	var item T
+	if err := json.Unmarshal(data, &item); err != nil {
+		return err
+	}
+	*c = []T{item}
+	return nil
+}
 
 // Monitored stop visit.
 type visit struct {
@@ -64,23 +90,23 @@ type visit struct {
 
 // Subset of a SIRI monitored journey used for StopPoint disambiguation.
 type vehicleJourney struct {
-	LineRef           reference     `json:"LineRef"`
-	DestinationName   []reference   `json:"DestinationName"`
-	MonitoredCall     monitoredCall `json:"MonitoredCall"`
-	VehicleFeatureRef references    `json:"VehicleFeatureRef"`
+	LineRef           reference                 `json:"LineRef"`
+	DestinationName   siriCollection[reference] `json:"DestinationName"`
+	MonitoredCall     monitoredCall             `json:"MonitoredCall"`
+	VehicleFeatureRef siriCollection[string]    `json:"VehicleFeatureRef"`
 }
 
 // Destination and physical quay for a visit.
 type monitoredCall struct {
-	DestinationDisplay      []reference    `json:"DestinationDisplay"`
-	DepartureStopAssignment stopAssignment `json:"DepartureStopAssignment"`
-	ArrivalStopAssignment   stopAssignment `json:"ArrivalStopAssignment"`
-	ArrivalPlatformName     reference      `json:"ArrivalPlatformName"`
-	AimedArrivalTime        string         `json:"AimedArrivalTime"`
-	AimedDepartureTime      string         `json:"AimedDepartureTime"`
-	ExpectedArrivalTime     string         `json:"ExpectedArrivalTime"`
-	ExpectedDepartureTime   string         `json:"ExpectedDepartureTime"`
-	ArrivalStatus           string         `json:"ArrivalStatus"`
+	DestinationDisplay      siriCollection[reference] `json:"DestinationDisplay"`
+	DepartureStopAssignment stopAssignment            `json:"DepartureStopAssignment"`
+	ArrivalStopAssignment   stopAssignment            `json:"ArrivalStopAssignment"`
+	ArrivalPlatformName     reference                 `json:"ArrivalPlatformName"`
+	AimedArrivalTime        string                    `json:"AimedArrivalTime"`
+	AimedDepartureTime      string                    `json:"AimedDepartureTime"`
+	ExpectedArrivalTime     string                    `json:"ExpectedArrivalTime"`
+	ExpectedDepartureTime   string                    `json:"ExpectedDepartureTime"`
+	ArrivalStatus           string                    `json:"ArrivalStatus"`
 }
 
 // Quay assigned to a monitored call.
@@ -92,9 +118,6 @@ type stopAssignment struct {
 type reference struct {
 	Value string `json:"value"`
 }
-
-// SIRI value-or-array-of-values field.
-type references []string
 
 // Retrieve the []departure from a GET REST request
 func getRequest(stopAreaRef, lineRef string, ctx context.Context) ([]departure, error) {
