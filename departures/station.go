@@ -49,35 +49,35 @@ type lineStopRecord struct {
 func InitStations(ctx context.Context) error {
 	stationCache, err := newCache[stationJson]()
 	if err != nil {
-		return nil
+		return err
 	}
 
 	// Try to retrieve []stationJson from stations.json file first
 	sts, err := stationCache.load("stations")
 	if err != nil {
-		return nil
+		return err
 	}
 	if len(sts) != 0 {
 		stationDatabase = sts
-		return nil
+		return err
 	}
 
 	// Otherwise, we recreate stations.json from inference of "arrets" and "linerefs"
 	arrets, err := initArrets(ctx)
 	if err != nil {
-		return nil
+		return err
 	}
 
 	lineStops, err := initLineStop(ctx)
 	if err != nil {
-		return nil
+		return err
 	}
 
 	stationDatabase = generateStations(arrets, lineStops)
 
 	err = stationCache.save(stationDatabase, "stations")
 	if err != nil {
-		return nil
+		return err
 	}
 
 	return nil
