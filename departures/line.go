@@ -32,16 +32,16 @@ func InitLines(ctx context.Context) error {
 		return err
 	}
 
-	lines, err := cache.load("lines")
+	lineDatabase, err = cache.load("lines")
 	if err != nil {
 		return err
 	}
 
-	if len(lines) != 0 {
+	if len(lineDatabase) != 0 {
 		return nil
 	}
 
-	if len(lines) == 0 {
+	if len(lineDatabase) == 0 {
 		requesturl, err := url.JoinPath(
 			"https://data.iledefrance-mobilites.fr/api/explore/v2.1/",
 			"catalog/datasets",
@@ -49,18 +49,17 @@ func InitLines(ctx context.Context) error {
 			"exports",
 			"json")
 
-		lines, err = cache.fetch(requesturl, ctx)
+		lineDatabase, err = cache.fetch(requesturl, ctx)
 		if err != nil {
 			return err
 		}
 
-		err = cache.save(lines, "lines")
+		err = cache.save(lineDatabase, "lines")
 		if err != nil {
 			return err
 		}
 	}
 
-	lineDatabase = lines
 	return nil
 }
 
