@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -60,7 +61,7 @@ func (c cache[T]) fetch(url string, ctx context.Context) ([]T, error) {
 	defer response.Body.Close()
 
 	if response.StatusCode != http.StatusOK {
-		err := errors.New("Unexpected HTTP status: ")
+		err := fmt.Errorf("Unexpected HTTP status: ", response.StatusCode)
 		return nil, err
 	}
 
