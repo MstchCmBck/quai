@@ -118,6 +118,9 @@ func getRequest(stopAreaRef, lineRef string, ctx context.Context) ([]departure, 
 		http.MethodGet,
 		parsed.String(),
 		nil)
+	if err != nil {
+		return nil, err
+	}
 
 	config := config.New(config.TOMLMarshaler{})
 	apiKey, err := config.GetApi()
