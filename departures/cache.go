@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -84,17 +85,31 @@ func (c cache[T]) save(content []T, filename string) error {
 	}
 
 	fname := filepath.Join(c.dir, filename+".json")
-	file, err := os.Create(fname)
+	tmp, err := os.CreateTemp(c.dir, ".tmp-*")
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
 
-	err = file.Chmod(0o600)
-	if err != nil {
+	if err := tmp.Chmod(0o600); err != nil {
+		if closeErr := tmp.Close(); closeErr != nil {
+			return errors.Join(err, closeErr)
+		}
+		return err
+	}
+	if _, err := tmp.Write(b); err != nil {
+		if closeErr := tmp.Close(); closeErr != nil {
+			return errors.Join(err, closeErr)
+		}
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, fname); err != nil {
 		return err
 	}
 
-	_, err = file.Write(b)
-	return err
+	return nil
 }
