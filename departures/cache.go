@@ -60,7 +60,7 @@ func (c cache[T]) fetch(url string, ctx context.Context) ([]T, error) {
 	defer response.Body.Close()
 
 	if response.StatusCode != http.StatusOK {
-		err := fmt.Errorf("Unexpected HTTP status: ", response.StatusCode)
+		err := fmt.Errorf("Unexpected HTTP status: %d", response.StatusCode)
 		return nil, err
 	}
 
