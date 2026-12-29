@@ -96,7 +96,7 @@ type references []string
 func getRequest(stopAreaRef, lineRef string, ctx context.Context) ([]departure, error) {
 	endpoint, err := url.JoinPath(
 		"https://prim.iledefrance-mobilites.fr/marketplace",
-		"stopMonitoring")
+		"stop-monitoring")
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +122,7 @@ func getRequest(stopAreaRef, lineRef string, ctx context.Context) ([]departure, 
 		return nil, err
 	}
 
-	req.Header.Set("apiKey", apiKey)
+	req.Header.Set("apikey", apiKey)
 	req.Header.Set("Accept", "application/json")
 
 	client := http.Client{Timeout: 30 * time.Second}
