@@ -4,15 +4,11 @@ import (
 	"fmt"
 
 	"github.com/MstchCmBck/quai/config"
-	stationref "github.com/MstchCmBck/quai/station"
+	"github.com/MstchCmBck/quai/departures"
 	"github.com/spf13/cobra"
 )
 
 var apiKey string
-
-// fetchStationReferential is replaceable in tests so init never needs a live
-// network connection. It fetches both the station and line referentials.
-var fetchStationReferential = stationref.FetchAndCache
 
 var initCmd = &cobra.Command{
 	Use:   "init",
@@ -33,16 +29,20 @@ var initCmd = &cobra.Command{
 			return fmt.Errorf("failed to store API key: %w", err)
 		}
 
-		if err := fetchStationReferential(cmd.Context(), nil); err != nil {
-			return fmt.Errorf("configuration saved, but failed to cache station referential and line referential: %w", err)
-		}
-		cache, err := stationref.NewCache()
-		if err != nil {
-			return fmt.Errorf("failed to resolve station cache path: %w", err)
-		}
-
 		fmt.Fprintf(cmd.OutOrStdout(), "Successfully initialized quai! Configuration saved to %s\n", configPath)
-		fmt.Fprintf(cmd.OutOrStdout(), "Station referential cached at %s\n", cache.Path())
+
+		err = departures.InitStations(cmd.Context())
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(cmd.OutOrStdout(), "Station referential cached\n")
+
+		err = departures.InitLines(cmd.Context())
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(cmd.OutOrStdout(), "Line referential cached\n")
+
 		return nil
 	},
 }
