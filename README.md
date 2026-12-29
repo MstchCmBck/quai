@@ -42,7 +42,7 @@ The output starts with the header `Next departures from station station <name>:`
   To: <destination> - On Platform: <platform> - Train length: <vehicle feature> - Aimed Arrival Time: HH:MM:SS - Aimed Departure Time: HH:MM:SS - Expected Arrival Time: HH:MM:SS - Expected Departure Time: HH:MM:SS - Status: <status>
 ```
 
-Times are rendered in local time. There is no direction filtering.
+Times are rendered in local time. An absent timestamp renders as `--:--:--`; a malformed timestamp is an error. There is no direction filtering.
 
 ### 3. Shell completion
 

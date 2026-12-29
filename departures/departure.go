@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -155,32 +156,28 @@ func getRequest(stopAreaRef, lineRef string, ctx context.Context) ([]departure, 
 
 	var departures []departure
 	for _, v := range visits {
-		aimedArrivalTime, err := time.Parse(
-			time.RFC3339,
+		aimedArrivalTime, err := parseTime(
 			v.MonitoredVehicleJourney.MonitoredCall.AimedArrivalTime)
 		if err != nil {
-			aimedArrivalTime = time.Time{}
+			return nil, fmt.Errorf("parse departure times: %w", err)
 		}
 
-		aimedDepartureTime, err := time.Parse(
-			time.RFC3339,
+		aimedDepartureTime, err := parseTime(
 			v.MonitoredVehicleJourney.MonitoredCall.AimedDepartureTime)
 		if err != nil {
-			aimedDepartureTime = time.Time{}
+			return nil, fmt.Errorf("parse departure times: %w", err)
 		}
 
-		expectedArrivalTime, err := time.Parse(
-			time.RFC3339,
+		expectedArrivalTime, err := parseTime(
 			v.MonitoredVehicleJourney.MonitoredCall.ExpectedArrivalTime)
 		if err != nil {
-			expectedArrivalTime = time.Time{}
+			return nil, fmt.Errorf("parse departure times: %w", err)
 		}
 
-		expectedDepartureTime, err := time.Parse(
-			time.RFC3339,
+		expectedDepartureTime, err := parseTime(
 			v.MonitoredVehicleJourney.MonitoredCall.ExpectedDepartureTime)
 		if err != nil {
-			expectedDepartureTime = time.Time{}
+			return nil, fmt.Errorf("parse departure times: %w", err)
 		}
 
 		var destinationName string
@@ -253,7 +250,23 @@ func (d departure) String() string {
 	return b.String()
 }
 
-// Converts a timestamp to the local timezone and formats it as HH:MM:SS.
+// Parses a SIRI timestamp, treating an empty value as an absent timestamp.
+func parseTime(raw string) (time.Time, error) {
+	if raw == "" {
+		return time.Time{}, nil
+	}
+
+	t, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("invalid timestamp %q: %w", raw, err)
+	}
+	return t, nil
+}
+
+// Formats a timestamp in local time as HH:MM:SS, or a placeholder when absent.
 func resolveTime(t time.Time) string {
+	if t.IsZero() {
+		return "--:--:--"
+	}
 	return t.Local().Format(time.TimeOnly)
 }
