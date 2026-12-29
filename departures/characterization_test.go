@@ -206,16 +206,16 @@ func TestGetRequestCharacterizationWireFormat(t *testing.T) {
 		t.Errorf("Accept header = %q, want application/json", got)
 	}
 
-	want := []departure{{
-		destination:           "Melun",
-		platform:              "4",
-		status:                "OnTime",
-		vehiculeFeature:       "MI09",
-		aimedArrivalTime:      time.Date(2026, time.March, 4, 9, 0, 0, 0, time.UTC),
-		aimedDepartureTime:    time.Date(2026, time.March, 4, 9, 1, 0, 0, time.UTC),
-		expectedArrivalTime:   time.Date(2026, time.March, 4, 9, 2, 0, 0, time.UTC),
-		expectedDepartureTime: time.Date(2026, time.March, 4, 9, 3, 0, 0, time.UTC),
-		line:                  line{},
+	want := []Departure{{
+		Destination:           "Melun",
+		Platform:              "4",
+		Status:                "OnTime",
+		VehicleFeature:        "MI09",
+		AimedArrivalTime:      time.Date(2026, time.March, 4, 9, 0, 0, 0, time.UTC),
+		AimedDepartureTime:    time.Date(2026, time.March, 4, 9, 1, 0, 0, time.UTC),
+		ExpectedArrivalTime:   time.Date(2026, time.March, 4, 9, 2, 0, 0, time.UTC),
+		ExpectedDepartureTime: time.Date(2026, time.March, 4, 9, 3, 0, 0, time.UTC),
+		Line:                  Line{},
 	}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("getRequest() departures = %#v, want %#v", got, want)
@@ -293,11 +293,11 @@ func TestGetRequestCharacterizationErrorsAndDefaults(t *testing.T) {
 			if len(got) != tt.wantCount {
 				t.Fatalf("len(getRequest()) = %d, want %d", len(got), tt.wantCount)
 			}
-			if got[0].destination != tt.wantDestination {
-				t.Errorf("destination = %q, want %q", got[0].destination, tt.wantDestination)
+			if got[0].Destination != tt.wantDestination {
+				t.Errorf("destination = %q, want %q", got[0].Destination, tt.wantDestination)
 			}
-			if got[0].vehiculeFeature != tt.wantFeature {
-				t.Errorf("vehiculeFeature = %q, want %q", got[0].vehiculeFeature, tt.wantFeature)
+			if got[0].VehicleFeature != tt.wantFeature {
+				t.Errorf("vehiculeFeature = %q, want %q", got[0].VehicleFeature, tt.wantFeature)
 			}
 		})
 	}
@@ -558,11 +558,11 @@ func TestNewCharacterizationGoldenBoard(t *testing.T) {
 }
 
 func TestDepartureStringCharacterizationZeroTimes(t *testing.T) {
-	got := (departure{
-		destination:     "Melun",
-		platform:        "4",
-		vehiculeFeature: "MI09",
-		status:          "Unknown",
+	got := (Departure{
+		Destination:    "Melun",
+		Platform:       "4",
+		VehicleFeature: "MI09",
+		Status:         "Unknown",
 	}).String()
 	want := "To: Melun - On Platform: 4 - Train length: MI09 - Aimed Arrival Time: --:--:-- - Aimed Departure Time: --:--:-- - Expected Arrival Time: --:--:-- - Expected Departure Time: --:--:-- - Status: Unknown"
 	if got != want {
@@ -596,7 +596,7 @@ func TestNewCharacterizationFailFast(t *testing.T) {
 	if want := "Get request on endpoint StopMonitoring fails"; err.Error() != want {
 		t.Errorf("New() error = %q, want %q", err, want)
 	}
-	if !reflect.DeepEqual(got, Departures{}) {
+	if !reflect.DeepEqual(got, Board{}) {
 		t.Errorf("New() board = %#v, want zero value on error", got)
 	}
 	wantRequests := [][2]string{

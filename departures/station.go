@@ -6,13 +6,6 @@ import (
 	"strings"
 )
 
-// Normalized domain model returned by lookups.
-type station struct {
-	name  string
-	id    string
-	lines []line
-}
-
 // Holds the in-memory slice of raw station records
 // loaded from cache or fetched remotely.
 var stationDatabase []stationJson
@@ -233,30 +226,27 @@ func generateStations(arrets []arretJson, lines []lineStopRecord) []stationJson 
 // Searches database for an exact match on Name and returns
 // the corresponding station.
 // The boolean return value reports whether a matching station was found.
-func findStation(name string) (station, bool) {
+func findStation(name string) (Station, bool) {
 	for _, s := range stationDatabase {
 		if s.Name == name {
-			var lines []line
+			var lines []Line
 			for _, ref := range s.Lines {
 				l, isFound := findLine(ref)
 				if isFound {
 					lines = append(lines, l)
 				}
 			}
-			return station{
-				name:  name,
-				id:    s.wrapStopArea(),
-				lines: lines,
+			return Station{
+				ID:    s.ID,
+				Name:  name,
+				Town:  s.Town,
+				Lines: lines,
 			}, true
 		}
 	}
-	return station{}, false
+	return Station{}, false
 }
 
-func (s station) String() string {
-	return s.name
-}
-
-func (s stationJson) wrapStopArea() string {
-	return "STIF:StopArea:SP:" + s.ID + ":"
+func wrapStopArea(id string) string {
+	return "STIF:StopArea:SP:" + id + ":"
 }

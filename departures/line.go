@@ -6,15 +6,9 @@ import (
 	"strings"
 )
 
-type line struct {
-	id   string
-	name string
-	mode string
-}
-
 var lineDatabase []lineJson
 
-// Line is a lineJson in the IDFM lineJson referential.
+// lineJson is a line record in the IDFM referential.
 type lineJson struct {
 	ID            string `json:"id_line"`
 	Name          string `json:"name_line"`
@@ -63,22 +57,18 @@ func InitLines(ctx context.Context) error {
 	return nil
 }
 
-func (l line) String() string {
-	return l.mode + " line " + l.name
-}
-
-// Return the line that match the given name
-func findLine(id string) (line, bool) {
+// Return the line that match the given name.
+func findLine(id string) (Line, bool) {
 	for _, l := range lineDatabase {
 		if l.ID == id {
-			return line{
-				id:   wrapLineRef(id),
-				name: l.resolveName(),
-				mode: l.TransportMode,
+			return Line{
+				ID:   id,
+				Name: l.resolveName(),
+				Mode: l.TransportMode,
 			}, true
 		}
 	}
-	return line{}, false
+	return Line{}, false
 }
 
 const (

@@ -91,7 +91,7 @@ func TestResolveTime(t *testing.T) {
 }
 
 func TestDepartureStringMissingTimes(t *testing.T) {
-	got := (departure{}).String()
+	got := (Departure{}).String()
 	if !strings.Contains(got, "--:--:--") {
 		t.Errorf("departure.String() = %q, want missing-time placeholder", got)
 	}

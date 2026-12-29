@@ -37,11 +37,11 @@ func TestUnwrapStopPointRef(t *testing.T) {
 func TestStationString(t *testing.T) {
 	tests := []struct {
 		name    string
-		station station
+		station Station
 		want    string
 	}{
-		{name: "named", station: station{name: "Central"}, want: "Central"},
-		{name: "empty", station: station{}, want: ""},
+		{name: "named", station: Station{Name: "Central"}, want: "Central"},
+		{name: "empty", station: Station{}, want: ""},
 	}
 
 	for _, tt := range tests {
@@ -65,8 +65,7 @@ func TestWrapStopArea(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			record := stationJson{ID: tt.id}
-			if got := record.wrapStopArea(); got != tt.want {
+			if got := wrapStopArea(tt.id); got != tt.want {
 				t.Errorf("wrapStopArea() = %q, want %q", got, tt.want)
 			}
 		})
@@ -145,14 +144,14 @@ func TestFindStation(t *testing.T) {
 		{ID: "line-2", Network: "IDF", Name: "Line 2", TransportMode: "bus"},
 	}
 	database := []stationJson{
-		{ID: "area-1", Name: "Central", Lines: []string{"line-1", "missing", "line-2"}},
+		{ID: "area-1", Name: "Central", Town: "Paris", Lines: []string{"line-1", "missing", "line-2"}},
 		{ID: "area-duplicate", Name: "Central", Lines: []string{"line-2"}},
 	}
 	tests := []struct {
 		name      string
 		database  []stationJson
 		query     string
-		want      station
+		want      Station
 		wantFound bool
 	}{
 		// Characterization: dropping unknown refs is current behavior. For
@@ -162,12 +161,13 @@ func TestFindStation(t *testing.T) {
 			name:     "characterization: currently drops line refs absent from the line database",
 			database: database,
 			query:    "Central",
-			want: station{
-				name: "Central",
-				id:   "STIF:StopArea:SP:area-1:",
-				lines: []line{
-					{id: "STIF:Line::line-1:", name: "IDF Line 1", mode: "metro"},
-					{id: "STIF:Line::line-2:", name: "IDF Line 2", mode: "bus"},
+			want: Station{
+				ID:   "area-1",
+				Name: "Central",
+				Town: "Paris",
+				Lines: []Line{
+					{ID: "line-1", Name: "IDF Line 1", Mode: "metro"},
+					{ID: "line-2", Name: "IDF Line 2", Mode: "bus"},
 				},
 			},
 			wantFound: true,
@@ -188,9 +188,9 @@ func TestFindStation(t *testing.T) {
 				{ID: "area-empty", Name: "Empty"},
 			},
 			query: "Empty",
-			want: station{
-				name: "Empty",
-				id:   "STIF:StopArea:SP:area-empty:",
+			want: Station{
+				ID:   "area-empty",
+				Name: "Empty",
 			},
 			wantFound: true,
 		},

@@ -15,17 +15,17 @@ import (
 func TestLineString(t *testing.T) {
 	tests := []struct {
 		name  string
-		value line
+		value Line
 		want  string
 	}{
 		{
 			name:  "populated",
-			value: line{id: "line-1", name: "Line 1", mode: "metro"},
+			value: Line{ID: "line-1", Name: "Line 1", Mode: "metro"},
 			want:  "metro line Line 1",
 		},
 		{
 			name:  "zero value",
-			value: line{},
+			value: Line{},
 			want:  " line ",
 		},
 	}
@@ -133,21 +133,21 @@ func TestFindLine(t *testing.T) {
 		name      string
 		database  []lineJson
 		id        string
-		want      line
+		want      Line
 		wantFound bool
 	}{
 		{
 			name:      "match uses first record",
 			database:  database,
 			id:        "line-1",
-			want:      line{id: "STIF:Line::line-1:", name: "IDF Line 1", mode: "metro"},
+			want:      Line{ID: "line-1", Name: "IDF Line 1", Mode: "metro"},
 			wantFound: true,
 		},
 		{
 			name:      "second line",
 			database:  database,
 			id:        "line-2",
-			want:      line{id: "STIF:Line::line-2:", name: "IDF Line 2", mode: "bus"},
+			want:      Line{ID: "line-2", Name: "IDF Line 2", Mode: "bus"},
 			wantFound: true,
 		},
 		{
