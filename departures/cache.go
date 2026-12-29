@@ -78,8 +78,7 @@ func (c cache[T]) save(content []T, filename string) error {
 		return err
 	}
 
-	dir := filepath.Dir(c.dir)
-	err = os.MkdirAll(dir, 0o700)
+	err = os.MkdirAll(c.dir, 0o700)
 	if err != nil {
 		return err
 	}
@@ -97,5 +96,5 @@ func (c cache[T]) save(content []T, filename string) error {
 	}
 
 	_, err = file.Write(b)
-	return nil
+	return err
 }
