@@ -5,7 +5,6 @@ import (
 
 	"github.com/MstchCmBck/quai/config"
 	"github.com/MstchCmBck/quai/departures"
-	"github.com/MstchCmBck/quai/provider/idfm"
 	"github.com/spf13/cobra"
 )
 
@@ -24,19 +23,19 @@ var departuresCmd = &cobra.Command{
 			return fmt.Errorf("station is required. Use --station flag")
 		}
 
-		storedAPIKey, err := config.New(config.TOMLMarshaler{}).GetApi()
+		cfg, err := config.New(config.TOMLMarshaler{}).Load()
 		if err != nil {
 			return fmt.Errorf("failed to load API key: %w", err)
 		}
-		if storedAPIKey == "" {
+		if cfg.APIKey == "" {
 			return fmt.Errorf("API key is not configured. Run 'quai init --api-key YOUR_API_KEY' first")
 		}
 
-		provider, err := idfm.New(departures.Settings{APIKey: storedAPIKey})
+		p, err := departures.Open(resolveProviderName(cmd, cfg), departures.Settings{APIKey: cfg.APIKey})
 		if err != nil {
 			return err
 		}
-		board, err := departures.Fetch(cmd.Context(), provider, station)
+		board, err := departures.Fetch(cmd.Context(), p, station)
 		if err != nil {
 			return err
 		}
@@ -50,6 +49,7 @@ func init() {
 	departuresCmd.Flags().StringVarP(&station, "station", "s", "", "Departure station name or IDFM MonitoringRef (required)")
 	departuresCmd.Flags().StringVarP(&line, "line", "l", "", "Line name or LineRef (optional)")
 	departuresCmd.Flags().StringVarP(&direction, "direction", "d", "", "Destination/direction label; legacy line + destination accepted")
+	addProviderFlag(departuresCmd)
 	_ = departuresCmd.MarkFlagRequired("station")
 
 	rootCmd.AddCommand(departuresCmd)

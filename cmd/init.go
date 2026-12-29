@@ -5,7 +5,6 @@ import (
 
 	"github.com/MstchCmBck/quai/config"
 	"github.com/MstchCmBck/quai/departures"
-	"github.com/MstchCmBck/quai/provider/idfm"
 	"github.com/spf13/cobra"
 )
 
@@ -13,8 +12,8 @@ var apiKey string
 
 var initCmd = &cobra.Command{
 	Use:   "init",
-	Short: "Initialize quai configuration and store API key",
-	Long:  `Initialize quai by providing your Île-de-France Mobilités API key. The key is stored locally in ~/.config/quai/config.toml. The station and line referentials are cached below ~/.local/cache/quai/.`,
+	Short: "Initialize quai configuration and warm the selected provider",
+	Long:  `Initialize quai by providing your API key. The key is stored locally in ~/.config/quai/config.toml. The selected provider's station and line referentials are cached below os.UserCacheDir()/quai/<provider>/.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if apiKey == "" {
 			return fmt.Errorf("API key is required. Use --api-key flag")
@@ -30,15 +29,20 @@ var initCmd = &cobra.Command{
 			return fmt.Errorf("failed to store API key: %w", err)
 		}
 
+		cfg, err := config.New(config.TOMLMarshaler{}).Load()
+		if err != nil {
+			return fmt.Errorf("failed to load config: %w", err)
+		}
+
 		fmt.Fprintf(cmd.OutOrStdout(), "Successfully initialized quai! Configuration saved to %s\n", configPath)
 
-		provider, err := idfm.New(departures.Settings{APIKey: apiKey})
+		p, err := departures.Open(resolveProviderName(cmd, cfg), departures.Settings{APIKey: cfg.APIKey})
 		if err != nil {
 			return err
 		}
-		warmup, ok := provider.(departures.Warmup)
+		warmup, ok := p.(departures.Warmup)
 		if !ok {
-			return fmt.Errorf("provider %q does not support warmup", provider.Name())
+			return fmt.Errorf("provider %q does not support warmup", p.Name())
 		}
 		if err := warmup.Warmup(cmd.Context()); err != nil {
 			return err
@@ -52,6 +56,7 @@ var initCmd = &cobra.Command{
 
 func init() {
 	initCmd.Flags().StringVar(&apiKey, "api-key", "", "Île-de-France Mobilités API key")
+	addProviderFlag(initCmd)
 	_ = initCmd.MarkFlagRequired("api-key")
 	rootCmd.AddCommand(initCmd)
 }

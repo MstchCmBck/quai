@@ -49,6 +49,16 @@ func (q *QuaiConfig) GetApi() (string, error) {
 	return cfg.APIKey, nil
 }
 
+// GetProvider returns the currently persisted provider name.
+func (q *QuaiConfig) GetProvider() (string, error) {
+	cfg, err := q.Load()
+	if err != nil {
+		return "", err
+	}
+
+	return cfg.Provider, nil
+}
+
 // SetApi updates and immediately persists the API key.
 func (q *QuaiConfig) SetApi(apiKey string) error {
 	cfg, err := q.Load()

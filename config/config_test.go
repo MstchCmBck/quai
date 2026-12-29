@@ -34,6 +34,30 @@ func TestGetAndSetApi(t *testing.T) {
 	}
 }
 
+func TestGetProvider(t *testing.T) {
+	quaiConfig := NewWithStore(&memoryStore{cfg: &Config{Provider: "idfm"}})
+
+	provider, err := quaiConfig.GetProvider()
+	if err != nil {
+		t.Fatalf("GetProvider() error = %v", err)
+	}
+	if provider != "idfm" {
+		t.Errorf("GetProvider() = %q, want %q", provider, "idfm")
+	}
+}
+
+func TestSetApiPreservesProvider(t *testing.T) {
+	store := &memoryStore{cfg: &Config{APIKey: "old-key", Provider: "idfm"}}
+	quaiConfig := NewWithStore(store)
+
+	if err := quaiConfig.SetApi("new-key"); err != nil {
+		t.Fatalf("SetApi() error = %v", err)
+	}
+	if store.cfg.Provider != "idfm" {
+		t.Errorf("persisted Provider = %q, want %q", store.cfg.Provider, "idfm")
+	}
+}
+
 func TestGetTrip(t *testing.T) {
 	want := Trip{Alias: "morning work", StartStation: "Gare de Lyon", Direction: "Melun"}
 	store := &memoryStore{cfg: &Config{Trips: []Trip{want}}}

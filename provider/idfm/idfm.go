@@ -15,6 +15,8 @@ import (
 
 const providerName = "idfm"
 
+func init() { departures.Register(providerName, New) }
+
 type provider struct {
 	dir      string // cache directory (already provider-namespaced when supplied)
 	apiKey   string
@@ -27,6 +29,7 @@ type provider struct {
 // New constructs the IDFM provider.
 func New(s departures.Settings) (departures.Provider, error) {
 	if s.CacheDir == "" {
+		// Open normally supplies the namespaced dir; keep the fallback for direct construction.
 		d, err := os.UserCacheDir()
 		if err != nil {
 			return nil, err

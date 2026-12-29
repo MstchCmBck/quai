@@ -16,13 +16,15 @@ go build -o quai
 
 ### 1. `quai init`
 
-Store your Île-de-France Mobilités API key and download the reference datasets (`--api-key` is required):
+Store your API key, then download and warm the selected provider's reference datasets (`--api-key` is required):
 
 ```bash
 quai init --api-key YOUR_API_KEY
 ```
 
-The configuration is written to `~/.config/quai/config.toml`, and the command prints `Successfully initialized quai! Configuration saved to <path>`, `Station referential cached`, and `Line referential cached`. It downloads three datasets and caches them as JSON under `os.UserCacheDir()/quai/` (on Linux, `$XDG_CACHE_HOME/quai` or `~/.cache/quai`): `arrets.json` (stops), `unformatedlinerefs.json` (raw real-time perimeter records), `linerefs.json` (line to stop-point pairs), `stations.json` (joined stations), and `lines.json` (line referential).
+Use `--provider` / `-p` to select a provider for this invocation. The configuration is written to `~/.config/quai/config.toml`, and the command prints `Successfully initialized quai! Configuration saved to <path>`, `Station referential cached`, and `Line referential cached`.
+
+For the bundled `idfm` provider, warming downloads three source datasets and writes five JSON files under `os.UserCacheDir()/quai/<provider>/` (on Linux, `$XDG_CACHE_HOME/quai/<provider>` or `~/.cache/quai/<provider>`): `arrets.json` (stops), `unformatedlinerefs.json` (raw real-time perimeter records), `linerefs.json` (derived line to stop-point pairs), `stations.json` (derived joined stations), and `lines.json` (line referential). Upgrading from the old flat `quai/*.json` layout uses the new provider-namespaced directory, so the three source datasets are downloaded once more and the derived files are rebuilt.
 
 Sources: <https://data.iledefrance-mobilites.fr/explore/dataset/arrets/>, <https://data.iledefrance.fr/explore/dataset/perimetre-des-donnees-temps-reel-disponibles-sur-la-plateforme-dechanges-stif/>, and <https://data.iledefrance-mobilites.fr/explore/dataset/referentiel-des-lignes/>. The first run therefore needs network access to `data.iledefrance-mobilites.fr` and `data.iledefrance.fr`.
 
@@ -32,11 +34,11 @@ Sources: <https://data.iledefrance-mobilites.fr/explore/dataset/arrets/>, <https
 quai departures --station "Gallieni - Jonas"
 ```
 
-The API key configured by `quai init` is required. `--station` / `-s` is required and must equal a station name exactly as it appears in the IDFM "Arrêts" dataset: matching is a plain case-sensitive comparison, so case, accents, and punctuation must match, and a full MonitoringRef such as `STIF:StopArea:SP:42587:` does not match. `--line` / `-l` and `--direction` / `-d` are accepted but currently ignored; they have no effect on the request or the output.
+The API key configured by `quai init` is required. `--station` / `-s` is required and must equal a station name exactly as it appears in the IDFM "Arrêts" dataset: matching is a plain case-sensitive comparison, so case, accents, and punctuation must match, and a full MonitoringRef such as `STIF:StopArea:SP:42587:` does not match. Use `--provider` / `-p` to override the configured provider for this invocation. `--line` / `-l` and `--direction` / `-d` are accepted but currently ignored; they have no effect on the request or the output.
 
 For each line served by the station, one sequential request is sent to `https://prim.iledefrance-mobilites.fr/marketplace/stop-monitoring` with `MonitoringRef=STIF:StopArea:SP:<zdaid>:`, `LineRef=STIF:Line::<id_line>:`, and the configured key in the `apikey` header.
 
-The output starts with the header `Next departures from station station <name>:` (the doubled word is the current output). Each line appears as `Line:<networkname> <name_line>:`, followed by `  No departures` when there is nothing, or one indented row per departure:
+The output starts with the header `Next departures from station <name>:`, emitted once. Each line appears as `Line:<networkname> <name_line>:`, followed by `  No departures` when there is nothing, or one indented row per departure:
 
 ```text
   To: <destination> - On Platform: <platform> - Train length: <vehicle feature> - Aimed Arrival Time: HH:MM:SS - Aimed Departure Time: HH:MM:SS - Expected Arrival Time: HH:MM:SS - Expected Departure Time: HH:MM:SS - Status: <status>
@@ -58,10 +60,11 @@ On error, `quai` prints the Cobra usage and the error message on stderr and exit
 
 ## Configuration
 
-On Linux, the TOML configuration is stored in `~/.config/quai/config.toml`. It contains the API key and a list of trips, each with an alias, a starting station, and a direction label. No CLI command creates or reads trips yet, so trip management is not exposed on the command line:
+On Linux, the TOML configuration is stored in `~/.config/quai/config.toml`. It contains the API key, an optional provider name, and a list of trips, each with an alias, a starting station, and a direction label:
 
 ```toml
 api_key = "replace-me"
+provider = "idfm"
 
 [[trips]]
 alias = "morning trip to work"
@@ -69,4 +72,10 @@ start_station = "Gare de Lyon"
 direction = "Melun"
 ```
 
+The top-level `provider` key selects the provider used by both `init` and `departures`. An absent or empty key silently defaults to `idfm`; a non-empty `--provider` flag overrides the configured value, while a blank flag value is treated as unset. No CLI command creates or reads trips yet, so trip management is not exposed on the command line.
+
 The config directory is created with owner-only permissions (`0700`), and the file is written with owner-only permissions (`0600`) through a temporary file and rename. Do not commit or log real API keys.
+
+## Providers
+
+`idfm` (Île-de-France Mobilités) is currently the only bundled provider. Adding a provider requires a new `provider/<name>` package, a `departures.Register` call from that package's `init()` function, and a blank import in `cmd/providers.go`. See [the provider guide](docs/providers.md) for the interfaces, registration, caching, and error contracts.

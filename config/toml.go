@@ -11,8 +11,9 @@ import (
 type TOMLMarshaler struct{}
 
 type tomlConfig struct {
-	APIKey string     `toml:"api_key"`
-	Trips  []tomlTrip `toml:"trips"`
+	APIKey   string     `toml:"api_key"`
+	Provider string     `toml:"provider,omitempty"`
+	Trips    []tomlTrip `toml:"trips"`
 }
 
 type tomlTrip struct {
@@ -27,7 +28,7 @@ func (TOMLMarshaler) Marshal(cfg *Config) ([]byte, error) {
 		return nil, errors.New("config must not be nil")
 	}
 
-	tomlCfg := tomlConfig{APIKey: cfg.APIKey}
+	tomlCfg := tomlConfig{APIKey: cfg.APIKey, Provider: cfg.Provider}
 	if cfg.Trips != nil {
 		tomlCfg.Trips = make([]tomlTrip, len(cfg.Trips))
 		for i, trip := range cfg.Trips {
@@ -50,7 +51,7 @@ func (TOMLMarshaler) Unmarshal(contents []byte) (*Config, error) {
 		return nil, fmt.Errorf("decode TOML config: %w", err)
 	}
 
-	cfg := &Config{APIKey: tomlCfg.APIKey}
+	cfg := &Config{APIKey: tomlCfg.APIKey, Provider: tomlCfg.Provider}
 	if tomlCfg.Trips != nil {
 		cfg.Trips = make([]Trip, len(tomlCfg.Trips))
 		for i, trip := range tomlCfg.Trips {
