@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -26,7 +25,7 @@ func newCache[T any]() (cache[T], error) {
 }
 
 func (c cache[T]) load(filename string) ([]T, error) {
-	filepath := filepath.Join(c.dir, filename)
+	filepath := filepath.Join(c.dir, filename+".json")
 	contents, err := os.ReadFile(filepath)
 	if err != nil || len(contents) == 0 {
 		var r []T
