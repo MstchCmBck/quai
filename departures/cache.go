@@ -90,6 +90,7 @@ func (c cache[T]) save(content []T, filename string) error {
 	if err != nil {
 		return err
 	}
+	defer file.Close()
 
 	err = file.Chmod(0o600)
 	if err != nil {
