@@ -254,7 +254,7 @@ func findStation(name string) (station, bool) {
 }
 
 func (s station) String() string {
-	return "station " + s.name
+	return s.name
 }
 
 func (s stationJson) wrapStopArea() string {
