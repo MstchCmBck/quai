@@ -1,10 +1,15 @@
-package departures
+package cache
 
 import (
 	"os"
 	"path/filepath"
 	"testing"
 )
+
+type testRecord struct {
+	LineRef      string `json:"line"`
+	StopPointRef string `json:"siri_stoppointref"`
+}
 
 func TestCacheSaveCreatesMissingDirectory(t *testing.T) {
 	c := newLineStopCacheForTest(t)
@@ -14,8 +19,8 @@ func TestCacheSaveCreatesMissingDirectory(t *testing.T) {
 		t.Fatalf("stat cache directory: %v", err)
 	}
 
-	content := []lineStopRecord{{LineRef: "A", StopPointRef: "B"}}
-	if err := c.save(content, "records"); err != nil {
+	content := []testRecord{{LineRef: "A", StopPointRef: "B"}}
+	if err := c.Save(content, "records"); err != nil {
 		t.Fatalf("save() error = %v", err)
 	}
 
@@ -38,16 +43,16 @@ func TestCacheSaveCreatesMissingDirectory(t *testing.T) {
 
 func TestCacheSaveOverwritesWithoutTempFiles(t *testing.T) {
 	c := newLineStopCacheForTest(t)
-	first := []lineStopRecord{
+	first := []testRecord{
 		{LineRef: "A", StopPointRef: "B"},
 		{LineRef: "C", StopPointRef: "D"},
 	}
-	if err := c.save(first, "records"); err != nil {
+	if err := c.Save(first, "records"); err != nil {
 		t.Fatalf("first save() error = %v", err)
 	}
 
-	second := []lineStopRecord{{LineRef: "E", StopPointRef: "F"}}
-	if err := c.save(second, "records"); err != nil {
+	second := []testRecord{{LineRef: "E", StopPointRef: "F"}}
+	if err := c.Save(second, "records"); err != nil {
 		t.Fatalf("second save() error = %v", err)
 	}
 
@@ -80,8 +85,8 @@ func TestCacheSaveReplacesCorruptFile(t *testing.T) {
 		t.Fatalf("write corrupt cache file: %v", err)
 	}
 
-	content := []lineStopRecord{{LineRef: "A", StopPointRef: "B"}}
-	if err := c.save(content, "records"); err != nil {
+	content := []testRecord{{LineRef: "A", StopPointRef: "B"}}
+	if err := c.Save(content, "records"); err != nil {
 		t.Fatalf("save() error = %v", err)
 	}
 
@@ -93,14 +98,44 @@ func TestCacheSaveReplacesCorruptFile(t *testing.T) {
 ]`)
 }
 
-func newLineStopCacheForTest(t *testing.T) cache[lineStopRecord] {
-	t.Helper()
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	c, err := newCache[lineStopRecord]()
-	if err != nil {
-		t.Fatalf("newCache() error = %v", err)
+func TestCacheLoadEmptyAndMalformed(t *testing.T) {
+	tests := []struct {
+		name     string
+		contents string
+		wantNil  bool
+		wantErr  bool
+	}{
+		{name: "zero-byte file", contents: "", wantNil: true},
+		{name: "invalid JSON", contents: `[{"line":`, wantErr: true},
 	}
-	return c
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := New[testRecord](t.TempDir())
+			if err := os.WriteFile(filepath.Join(c.dir, "records.json"), []byte(tt.contents), 0o600); err != nil {
+				t.Fatalf("write cache file: %v", err)
+			}
+
+			got, err := c.Load("records")
+			if tt.wantErr {
+				if err == nil {
+					t.Fatal("load() error = nil, want invalid JSON error")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("load() error = %v", err)
+			}
+			if tt.wantNil && got != nil {
+				t.Errorf("load() = %#v, want nil slice", got)
+			}
+		})
+	}
+}
+
+func newLineStopCacheForTest(t *testing.T) *Cache[testRecord] {
+	t.Helper()
+	return New[testRecord](filepath.Join(t.TempDir(), "cache"))
 }
 
 func assertCacheFile(t *testing.T, path, want string) {

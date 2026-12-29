@@ -3,12 +3,16 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/MstchCmBck/quai/departures"
 	"github.com/spf13/cobra"
 )
 
@@ -34,6 +38,7 @@ func TestDeparturesCmdProperties(t *testing.T) {
 		{name: "station", shorthand: "s", wantRequired: true},
 		{name: "line", shorthand: "l"},
 		{name: "direction", shorthand: "d"},
+		{name: "provider", shorthand: "p"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -96,6 +101,26 @@ func TestDeparturesRunERequiresAPIKey(t *testing.T) {
 	}
 }
 
+func TestDeparturesRunERejectsUnknownProviderWithoutConfig(t *testing.T) {
+	isolateDeparturesCommandState(t)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+
+	stdout, stderr, err := executeDeparturesRunEForTest(t, "--provider", "nope", "-s", "Central")
+	if !errors.Is(err, departures.ErrUnknownProvider) {
+		t.Fatalf("RunE() error = %v, want ErrUnknownProvider", err)
+	}
+	if !strings.Contains(err.Error(), "available: idfm") {
+		t.Errorf("RunE() error = %q, want available provider list", err)
+	}
+	if stdout != "" {
+		t.Errorf("RunE() stdout = %q, want empty", stdout)
+	}
+	if stderr != "" {
+		t.Errorf("RunE() stderr = %q, want empty", stderr)
+	}
+}
+
 func TestDeparturesRunERejectsMalformedConfig(t *testing.T) {
 	isolateDeparturesCommandState(t)
 	home := t.TempDir()
@@ -152,10 +177,8 @@ func TestDeparturesRunEWithCachedReferentials(t *testing.T) {
 	writeDeparturesCacheForTest(t, cacheHome, "stations.json", `[
 	{"id":"area-1","name":"Central","type":"stop_area","town":"Paris","stops":["stop-1"],"lines":[]}
 ]`)
-	// A non-empty line cache prevents InitLines from fetching. The station has
-	// no lines, so getAllDepartures also avoids the real-time HTTP request.
-	// TODO(coverage): This test cannot detect lost departures/requests;
-	// Departures.String and getRequest remain uncovered.
+	// A non-empty line cache prevents Warmup from fetching. The station has
+	// no lines, so Departures also avoids the real-time HTTP request.
 	writeDeparturesCacheForTest(t, cacheHome, "lines.json", `[
 	{"id_line":"line-1","name_line":"Line 1","networkname":"IDF","transportmode":"metro"}
 ]`)
@@ -173,14 +196,144 @@ func TestDeparturesRunEWithCachedReferentials(t *testing.T) {
 	}
 }
 
+func TestDeparturesRunERejectsUnknownProvider(t *testing.T) {
+	isolateDeparturesCommandState(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	station = "Central"
+	writeDeparturesConfigForTest(t, home, "api_key = \"test-api-key\"\n")
+
+	stdout, stderr, err := executeDeparturesRunEForTest(t, "--provider", "nope")
+	if !errors.Is(err, departures.ErrUnknownProvider) {
+		t.Fatalf("RunE() error = %v, want ErrUnknownProvider", err)
+	}
+	if !strings.Contains(err.Error(), "available: idfm") {
+		t.Errorf("RunE() error = %q, want available provider list", err)
+	}
+	if stdout != "" {
+		t.Errorf("RunE() stdout = %q, want empty", stdout)
+	}
+	if stderr != "" {
+		t.Errorf("RunE() stderr = %q, want empty", stderr)
+	}
+}
+
+func TestDeparturesRunEWithKeylessProvider(t *testing.T) {
+	isolateDeparturesCommandState(t)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+
+	name := newCommandTestProviderName("testcmd-keyless")
+	fixedStation := departures.Station{
+		ID:   "central",
+		Name: "Central",
+		Lines: []departures.Line{
+			{ID: "line-1", Name: "Test Line", Mode: "metro"},
+		},
+	}
+	fixedDepartures := []departures.Departure{{
+		Line:        fixedStation.Lines[0],
+		Destination: "Test Destination",
+	}}
+	departures.Register(name, func(s departures.Settings) (departures.Provider, error) {
+		if s.APIKey != "" {
+			t.Errorf("factory API key = %q, want empty", s.APIKey)
+		}
+		return &keylessDeparturesTestProvider{
+			name:       name,
+			station:    fixedStation,
+			departures: fixedDepartures,
+		}, nil
+	})
+
+	stdout, stderr, err := executeDeparturesRunEForTest(t, "--provider", name, "-s", "Central")
+	if err != nil {
+		t.Fatalf("RunE() error = %v", err)
+	}
+	if !strings.Contains(stdout, "Next departures from station Central:\n") {
+		t.Errorf("RunE() stdout = %q, want board header", stdout)
+	}
+	if !strings.Contains(stdout, "To: Test Destination") {
+		t.Errorf("RunE() stdout = %q, want fixed departure", stdout)
+	}
+	if stderr != "" {
+		t.Errorf("RunE() stderr = %q, want empty", stderr)
+	}
+}
+
+type keylessDeparturesTestProvider struct {
+	name       string
+	station    departures.Station
+	departures []departures.Departure
+}
+
+func (p *keylessDeparturesTestProvider) Name() string { return p.name }
+
+func (p *keylessDeparturesTestProvider) FindStation(_ context.Context, name string) (departures.Station, error) {
+	if name != p.station.Name {
+		return departures.Station{}, departures.ErrStationNotFound
+	}
+	return p.station, nil
+}
+
+func (p *keylessDeparturesTestProvider) Departures(context.Context, departures.Station) ([]departures.Departure, error) {
+	return p.departures, nil
+}
+
+func TestDeparturesRunESelectsProvider(t *testing.T) {
+	tests := []struct {
+		name   string
+		config string
+		args   []string
+	}{
+		{
+			name:   "configured provider",
+			config: "provider = \"idfm\"\n",
+		},
+		{
+			name: "explicit provider flag",
+			args: []string{"--provider", "idfm"},
+		},
+		{
+			name:   "blank provider flag uses configuration",
+			config: "provider = \"idfm\"\n",
+			args:   []string{"--provider", ""},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			requireXDGCacheDir(t)
+			isolateDeparturesCommandState(t)
+			home := t.TempDir()
+			cacheHome := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("XDG_CACHE_HOME", cacheHome)
+			station = "Central"
+			writeDeparturesConfigForTest(t, home, "api_key = \"test-api-key\"\n"+tt.config)
+			writeDeparturesReferentialsForTest(t, cacheHome)
+
+			stdout, stderr, err := executeDeparturesRunEForTest(t, tt.args...)
+			if err != nil {
+				t.Fatalf("RunE() error = %v", err)
+			}
+			want := "Next departures from station Central:\n"
+			if stdout != want {
+				t.Errorf("RunE() stdout = %q, want %q", stdout, want)
+			}
+			if stderr != "" {
+				t.Errorf("RunE() stderr = %q, want empty", stderr)
+			}
+		})
+	}
+}
+
 func isolateDeparturesCommandState(t *testing.T) {
-	// NOTE: departures.New can mutate the departures package's station and line
-	// databases. This helper cannot restore those unexported globals, so tests
-	// that depend on their initial state can be order-dependent.
 	t.Helper()
-	oldStation, oldLine, oldDirection := station, line, direction
+	oldStation, oldLine, oldDirection, oldProviderName := station, line, direction, providerName
+	flagNames := []string{"station", "line", "direction", "provider"}
 	changed := make(map[string]bool)
-	for _, name := range []string{"station", "line", "direction"} {
+	for _, name := range flagNames {
 		flag := departuresCmd.Flags().Lookup(name)
 		if flag == nil {
 			t.Fatalf("flag --%s is not registered", name)
@@ -188,7 +341,7 @@ func isolateDeparturesCommandState(t *testing.T) {
 		changed[name] = flag.Changed
 	}
 	t.Cleanup(func() {
-		for _, name := range []string{"station", "line", "direction"} {
+		for _, name := range flagNames {
 			flag := departuresCmd.Flags().Lookup(name)
 			if err := flag.Value.Set(flag.DefValue); err != nil {
 				t.Errorf("reset --%s: %v", name, err)
@@ -196,17 +349,17 @@ func isolateDeparturesCommandState(t *testing.T) {
 			}
 			flag.Changed = changed[name]
 		}
-		station, line, direction = oldStation, oldLine, oldDirection
+		station, line, direction, providerName = oldStation, oldLine, oldDirection, oldProviderName
 	})
 
-	for _, name := range []string{"station", "line", "direction"} {
+	for _, name := range flagNames {
 		flag := departuresCmd.Flags().Lookup(name)
 		if err := flag.Value.Set(flag.DefValue); err != nil {
 			t.Fatalf("reset --%s: %v", name, err)
 		}
 		flag.Changed = false
 	}
-	station, line, direction = "", "", ""
+	station, line, direction, providerName = "", "", "", ""
 }
 
 func requireXDGCacheDir(t *testing.T) {
@@ -216,7 +369,13 @@ func requireXDGCacheDir(t *testing.T) {
 	}
 }
 
-func executeDeparturesRunEForTest(t *testing.T) (string, string, error) {
+var commandTestProviderNameID atomic.Uint64
+
+func newCommandTestProviderName(prefix string) string {
+	return fmt.Sprintf("%s-%d", prefix, commandTestProviderNameID.Add(1))
+}
+
+func executeDeparturesRunEForTest(t *testing.T, args ...string) (string, string, error) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
 	command := &cobra.Command{
@@ -225,7 +384,11 @@ func executeDeparturesRunEForTest(t *testing.T) (string, string, error) {
 		SilenceErrors: true,
 		SilenceUsage:  true,
 	}
-	command.SetArgs([]string{})
+	command.Flags().StringVarP(&station, "station", "s", station, "")
+	command.Flags().StringVarP(&line, "line", "l", line, "")
+	command.Flags().StringVarP(&direction, "direction", "d", direction, "")
+	addProviderFlag(command)
+	command.SetArgs(args)
 	command.SetContext(context.Background())
 	command.SetOut(&stdout)
 	command.SetErr(&stderr)
@@ -244,9 +407,19 @@ func writeDeparturesConfigForTest(t *testing.T, home, contents string) {
 	}
 }
 
+func writeDeparturesReferentialsForTest(t *testing.T, cacheHome string) {
+	t.Helper()
+	writeDeparturesCacheForTest(t, cacheHome, "stations.json", `[
+	{"id":"area-1","name":"Central","type":"stop_area","town":"Paris","stops":["stop-1"],"lines":[]}
+]`)
+	writeDeparturesCacheForTest(t, cacheHome, "lines.json", `[
+	{"id_line":"line-1","name_line":"Line 1","networkname":"IDF","transportmode":"metro"}
+]`)
+}
+
 func writeDeparturesCacheForTest(t *testing.T, cacheHome, name, contents string) {
 	t.Helper()
-	dir := filepath.Join(cacheHome, "quai")
+	dir := filepath.Join(cacheHome, "quai", "idfm")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatalf("create cache directory: %v", err)
 	}

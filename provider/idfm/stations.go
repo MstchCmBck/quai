@@ -1,24 +1,15 @@
-package departures
+package idfm
 
 import (
 	"context"
 	"net/url"
-	"strings"
+
+	"github.com/MstchCmBck/quai/cache"
+	"github.com/MstchCmBck/quai/departures"
 )
 
-// Normalized domain model returned by lookups.
-type station struct {
-	name  string
-	id    string
-	lines []line
-}
-
-// Holds the in-memory slice of raw station records
-// loaded from cache or fetched remotely.
-var stationDatabase []stationJson
-
 // Record in the Île-de-France Mobilités (IDFM) referential.
-type stationJson struct {
+type stationJSON struct {
 	ID    string   `json:"id"`
 	Name  string   `json:"name"`
 	Type  string   `json:"type"`
@@ -28,7 +19,7 @@ type stationJson struct {
 }
 
 // datasetRecord mirrors the fields used from the IDFM JSON export.
-type arretJson struct {
+type arretJSON struct {
 	StopPointRef string `json:"arrid"`
 	Name         string `json:"arrname"`
 	Type         string `json:"arrtype"`
@@ -43,39 +34,36 @@ type lineStopRecord struct {
 	StopPointRef string `json:"siri_stoppointref"`
 }
 
-// Initializes the station cache and populates the in-memory database.
+// warmupStations initializes the station cache and populates the in-memory database.
 // It first attempts to load existing data from the local cache
 // and falls back to fetching fresh data via ctx when the cache is empty.
-func InitStations(ctx context.Context) error {
-	stationCache, err := newCache[stationJson]()
-	if err != nil {
-		return err
-	}
+func (p *provider) warmupStations(ctx context.Context) error {
+	stationCache := cache.New[stationJSON](p.dir)
 
-	// Try to retrieve []stationJson from stations.json file first
-	sts, err := stationCache.load("stations")
+	// Try to retrieve []stationJSON from stations.json file first
+	sts, err := stationCache.Load("stations")
 	if err != nil {
 		return err
 	}
 	if len(sts) != 0 {
-		stationDatabase = sts
+		p.stations = sts
 		return err
 	}
 
 	// Otherwise, we recreate stations.json from inference of "arrets" and "linerefs"
-	arrets, err := initArrets(ctx)
+	arrets, err := p.initArrets(ctx)
 	if err != nil {
 		return err
 	}
 
-	lineStops, err := initLineStop(ctx)
+	lineStops, err := p.initLineStop(ctx)
 	if err != nil {
 		return err
 	}
 
-	stationDatabase = generateStations(arrets, lineStops)
+	p.stations = generateStations(arrets, lineStops)
 
-	err = stationCache.save(stationDatabase, "stations")
+	err = stationCache.Save(p.stations, "stations")
 	if err != nil {
 		return err
 	}
@@ -84,11 +72,8 @@ func InitStations(ctx context.Context) error {
 }
 
 // Initialize the arrets cache
-func initArrets(ctx context.Context) ([]arretJson, error) {
-	cache, err := newCache[arretJson]()
-	if err != nil {
-		return nil, err
-	}
+func (p *provider) initArrets(ctx context.Context) ([]arretJSON, error) {
+	c := cache.New[arretJSON](p.dir)
 
 	requesturl, err := url.JoinPath(
 		"https://data.iledefrance-mobilites.fr/api/explore/v2.1/",
@@ -97,12 +82,12 @@ func initArrets(ctx context.Context) ([]arretJson, error) {
 		"exports",
 		"json")
 
-	arrets, err := cache.fetch(requesturl, ctx)
+	arrets, err := fetchDataset[arretJSON](ctx, p.client, requesturl)
 	if err != nil {
 		return nil, err
 	}
 
-	err = cache.save(arrets, "arrets")
+	err = c.Save(arrets, "arrets")
 	if err != nil {
 		return nil, err
 	}
@@ -111,11 +96,8 @@ func initArrets(ctx context.Context) ([]arretJson, error) {
 }
 
 // Initialize the lineStop cache
-func initLineStop(ctx context.Context) ([]lineStopRecord, error) {
-	cache, err := newCache[lineStopRecord]()
-	if err != nil {
-		return nil, err
-	}
+func (p *provider) initLineStop(ctx context.Context) ([]lineStopRecord, error) {
+	c := cache.New[lineStopRecord](p.dir)
 
 	requestUrl, err := url.JoinPath(
 		"https://data.iledefrance.fr/api/explore/v2.1/",
@@ -124,12 +106,12 @@ func initLineStop(ctx context.Context) ([]lineStopRecord, error) {
 		"exports",
 		"json")
 
-	linerefs, err := cache.fetch(requestUrl, ctx)
+	linerefs, err := fetchDataset[lineStopRecord](ctx, p.client, requestUrl)
 	if err != nil {
 		return nil, err
 	}
 
-	err = cache.save(linerefs, "unformatedlinerefs")
+	err = c.Save(linerefs, "unformatedlinerefs")
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +125,7 @@ func initLineStop(ctx context.Context) ([]lineStopRecord, error) {
 		formated = append(formated, f)
 	}
 
-	err = cache.save(formated, "linerefs")
+	err = c.Save(formated, "linerefs")
 	if err != nil {
 		return nil, err
 	}
@@ -151,13 +133,7 @@ func initLineStop(ctx context.Context) ([]lineStopRecord, error) {
 	return formated, nil
 }
 
-func unwrapStopPointRef(ref string) string {
-	trimed := strings.TrimPrefix(ref, "STIF:StopPoint:Q:")
-	trimed = strings.TrimSuffix(trimed, ":")
-	return trimed
-}
-
-func generateStations(arrets []arretJson, lines []lineStopRecord) []stationJson {
+func generateStations(arrets []arretJSON, lines []lineStopRecord) []stationJSON {
 	// Map each StopPointRef (arrid) to its unique LineRefs.
 	linesByStop := make(map[string][]string)
 	seenLinesByStop := make(map[string]map[string]struct{})
@@ -176,7 +152,7 @@ func generateStations(arrets []arretJson, lines []lineStopRecord) []stationJson 
 	}
 
 	// Group arrets into deduplicated stations (keyed by zdaid, fallback to arrid).
-	stationsByKey := make(map[string]*stationJson)
+	stationsByKey := make(map[string]*stationJSON)
 	stationOrder := make([]string, 0)
 	seenStopsByStation := make(map[string]map[string]struct{})
 	seenLinesByStation := make(map[string]map[string]struct{})
@@ -192,7 +168,7 @@ func generateStations(arrets []arretJson, lines []lineStopRecord) []stationJson 
 
 		st, exists := stationsByKey[stationKey]
 		if !exists {
-			st = &stationJson{
+			st = &stationJSON{
 				ID:    stationKey,
 				Name:  a.Name,
 				Type:  a.Type,
@@ -222,7 +198,7 @@ func generateStations(arrets []arretJson, lines []lineStopRecord) []stationJson 
 		}
 	}
 
-	result := make([]stationJson, 0, len(stationOrder))
+	result := make([]stationJSON, 0, len(stationOrder))
 	for _, key := range stationOrder {
 		result = append(result, *stationsByKey[key])
 	}
@@ -233,30 +209,23 @@ func generateStations(arrets []arretJson, lines []lineStopRecord) []stationJson 
 // Searches database for an exact match on Name and returns
 // the corresponding station.
 // The boolean return value reports whether a matching station was found.
-func findStation(name string) (station, bool) {
-	for _, s := range stationDatabase {
+func (p *provider) findStation(name string) (departures.Station, bool) {
+	for _, s := range p.stations {
 		if s.Name == name {
-			var lines []line
+			var lines []departures.Line
 			for _, ref := range s.Lines {
-				l, isFound := findLine(ref)
+				l, isFound := p.findLine(ref)
 				if isFound {
 					lines = append(lines, l)
 				}
 			}
-			return station{
-				name:  name,
-				id:    s.wrapStopArea(),
-				lines: lines,
+			return departures.Station{
+				ID:    s.ID,
+				Name:  name,
+				Town:  s.Town,
+				Lines: lines,
 			}, true
 		}
 	}
-	return station{}, false
-}
-
-func (s station) String() string {
-	return s.name
-}
-
-func (s stationJson) wrapStopArea() string {
-	return "STIF:StopArea:SP:" + s.ID + ":"
+	return departures.Station{}, false
 }

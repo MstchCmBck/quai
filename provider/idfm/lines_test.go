@@ -1,0 +1,194 @@
+package idfm
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/MstchCmBck/quai/departures"
+)
+
+func TestLineJSONResolveName(t *testing.T) {
+	tests := []struct {
+		name   string
+		record lineJSON
+		want   string
+	}{
+		{
+			name:   "network and name",
+			record: lineJSON{Network: "IDF", Name: "Line 1"},
+			want:   "IDF Line 1",
+		},
+		// Characterization tests of current implementation behavior, not desired
+		// behavior: resolveName in provider/idfm/lines.go concatenates Network and
+		// Name unconditionally. Missing referential fields therefore yield a
+		// stray space. Revise these cases together with the implementation when
+		// that behavior is fixed.
+		{
+			name:   "characterization: missing network",
+			record: lineJSON{Name: "Line 1"},
+			want:   " Line 1",
+		},
+		{
+			name:   "characterization: missing name",
+			record: lineJSON{Network: "IDF"},
+			want:   "IDF ",
+		},
+		{
+			name:   "characterization: empty record",
+			record: lineJSON{},
+			want:   " ",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.record.resolveName(); got != tt.want {
+				t.Errorf("resolveName() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestWrapLineRef(t *testing.T) {
+	tests := []struct {
+		name string
+		ref  string
+		want string
+	}{
+		{name: "identifier", ref: "line-1", want: "STIF:Line::line-1:"},
+		{name: "empty identifier", ref: "", want: "STIF:Line:::"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := wrapLineRef(tt.ref); got != tt.want {
+				t.Errorf("wrapLineRef(%q) = %q, want %q", tt.ref, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestUnwrapLineRef(t *testing.T) {
+	tests := []struct {
+		name string
+		ref  string
+		want string
+	}{
+		{name: "wrapped", ref: "STIF:Line::line-1:", want: "line-1"},
+		{name: "bare", ref: "line-1", want: "line-1"},
+		{name: "prefix only", ref: "STIF:Line::line-1", want: "line-1"},
+		{name: "suffix only", ref: "line-1:", want: "line-1"},
+		{name: "empty", ref: "", want: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := unwrapLineRef(tt.ref); got != tt.want {
+				t.Errorf("unwrapLineRef(%q) = %q, want %q", tt.ref, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestFindLine(t *testing.T) {
+	database := []lineJSON{
+		{ID: "line-1", Network: "IDF", Name: "Line 1", TransportMode: "metro"},
+		{ID: "line-1", Network: "Other", Name: "Duplicate", TransportMode: "bus"},
+		{ID: "line-2", Network: "IDF", Name: "Line 2", TransportMode: "bus"},
+	}
+	tests := []struct {
+		name      string
+		database  []lineJSON
+		id        string
+		want      departures.Line
+		wantFound bool
+	}{
+		{
+			name:      "match uses first record",
+			database:  database,
+			id:        "line-1",
+			want:      departures.Line{ID: "line-1", Name: "IDF Line 1", Mode: "metro"},
+			wantFound: true,
+		},
+		{
+			name:      "second line",
+			database:  database,
+			id:        "line-2",
+			want:      departures.Line{ID: "line-2", Name: "IDF Line 2", Mode: "bus"},
+			wantFound: true,
+		},
+		{
+			name:     "unknown identifier",
+			database: database,
+			id:       "missing",
+		},
+		{
+			name:     "empty identifier",
+			database: database,
+			id:       "",
+		},
+		{
+			name: "nil database",
+			id:   "line-1",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := &provider{lines: tt.database}
+			got, found := p.findLine(tt.id)
+			if found != tt.wantFound {
+				t.Errorf("findLine() found = %v, want %v", found, tt.wantFound)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("findLine() = %#v, want %#v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestWarmupLinesFromCache(t *testing.T) {
+	p := newTestProvider(t)
+	writeLineCacheForTest(t, p.dir, `[
+	{"id_line":"line-1","name_line":"Line 1","networkname":"IDF","transportmode":"metro"}
+]`)
+	p.lines = []lineJSON{{ID: "stale"}}
+
+	if err := p.warmupLines(context.Background()); err != nil {
+		t.Fatalf("warmupLines() error = %v", err)
+	}
+	want := []lineJSON{{
+		ID: "line-1", Name: "Line 1", Network: "IDF", TransportMode: "metro",
+	}}
+	if !reflect.DeepEqual(p.lines, want) {
+		t.Errorf("lines = %#v, want %#v", p.lines, want)
+	}
+}
+
+func TestWarmupLinesRejectsMalformedCache(t *testing.T) {
+	p := newTestProvider(t)
+	writeLineCacheForTest(t, p.dir, `[{"id_line":`)
+
+	err := p.warmupLines(context.Background())
+	if err == nil {
+		t.Fatal("warmupLines() error = nil, want malformed cache error")
+	}
+	wantErr := `unexpected EOF within "/0/id_line"`
+	if !strings.Contains(err.Error(), wantErr) {
+		t.Errorf("warmupLines() error = %q, want error containing %q", err.Error(), wantErr)
+	}
+}
+
+func writeLineCacheForTest(t *testing.T, dir, contents string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatalf("create cache directory: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "lines.json"), []byte(contents), 0o600); err != nil {
+		t.Fatalf("write lines cache: %v", err)
+	}
+}
