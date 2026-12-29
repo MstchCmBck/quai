@@ -12,6 +12,10 @@ import (
 	"time"
 )
 
+// httpClient is the client used for every outbound request so tests can
+// substitute a fake transport. Do not mutate outside tests.
+var httpClient = &http.Client{Timeout: 30 * time.Second}
+
 type cache[T any] struct {
 	dir string
 }
@@ -42,8 +46,6 @@ func (c cache[T]) load(filename string) ([]T, error) {
 }
 
 func (c cache[T]) fetch(url string, ctx context.Context) ([]T, error) {
-	client := http.Client{Timeout: 30 * time.Second}
-
 	var records []T
 	req, err := http.NewRequestWithContext(
 		ctx,
@@ -54,7 +56,7 @@ func (c cache[T]) fetch(url string, ctx context.Context) ([]T, error) {
 		return nil, err
 	}
 
-	response, err := client.Do(req)
+	response, err := httpClient.Do(req)
 	if err != nil {
 		return nil, err
 	}

@@ -155,9 +155,7 @@ func getRequest(stopAreaRef, lineRef string, ctx context.Context) ([]departure, 
 	req.Header.Set("apikey", apiKey)
 	req.Header.Set("Accept", "application/json")
 
-	client := http.Client{Timeout: 30 * time.Second}
-
-	response, err := client.Do(req)
+	response, err := httpClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
