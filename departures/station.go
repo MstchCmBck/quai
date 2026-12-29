@@ -40,7 +40,7 @@ type arretJson struct {
 // dataset.
 type lineStopRecord struct {
 	LineRef      string `json:"line"`
-	StopPointRef string `json:"stopPoint"`
+	StopPointRef string `json:"siri_stoppointref"`
 }
 
 // Initializes the station cache and populates the in-memory database.
@@ -139,13 +139,7 @@ func initLineStop(ctx context.Context) ([]lineStopRecord, error) {
 
 	cache.save(formated, "linerefs")
 
-	return linerefs, nil
-}
-
-func unwrapLineRef(ref string) string {
-	trimed := strings.TrimPrefix(ref, "STIF:Line::")
-	trimed = strings.TrimSuffix(trimed, ":")
-	return trimed
+	return formated, nil
 }
 
 func unwrapStopPointRef(ref string) string {

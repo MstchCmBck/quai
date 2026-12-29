@@ -37,6 +37,10 @@ func InitLines(ctx context.Context) error {
 		return err
 	}
 
+	if len(lines) != 0 {
+		return nil
+	}
+
 	if len(lines) == 0 {
 		requesturl, err := url.JoinPath(
 			"https://data.iledefrance-mobilites.fr/api/explore/v2.1/",
@@ -67,9 +71,9 @@ func (l line) String() string {
 // Return the line that match the given name
 func findLine(id string) (line, bool) {
 	for _, l := range lineDatabase {
-		if l.ID == unwrapLineId(id) {
+		if l.ID == id {
 			return line{
-				id:   id,
+				id:   wrapLineRef(id),
 				name: l.resolveName(),
 				mode: l.TransportMode,
 			}, true
@@ -79,14 +83,18 @@ func findLine(id string) (line, bool) {
 }
 
 const (
-	stifPrefix = "STIF:Line:"
+	stifPrefix = "STIF:Line::"
 	stifSufix  = ":"
 )
 
-func unwrapLineId(uri string) string {
-	trimed := strings.TrimPrefix(uri, stifPrefix)
+func unwrapLineRef(ref string) string {
+	trimed := strings.TrimPrefix(ref, stifPrefix)
 	trimed = strings.TrimSuffix(trimed, stifSufix)
 	return trimed
+}
+
+func wrapLineRef(ref string) string {
+	return stifPrefix + ref + stifSufix
 }
 
 func (l lineJson) resolveName() string {

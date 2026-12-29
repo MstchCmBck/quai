@@ -20,6 +20,12 @@ func New(name string, ctx context.Context) (Departures, error) {
 		return Departures{}, err
 	}
 
+	// Fill all the lines
+	err = InitLines(ctx)
+	if err != nil {
+		return Departures{}, err
+	}
+
 	station, isFound := findStation(name)
 	if !isFound {
 		err := errors.New("No stations exist with the name " + name)
