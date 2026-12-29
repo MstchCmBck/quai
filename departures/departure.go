@@ -181,14 +181,14 @@ func getRequest(stopAreaRef, lineRef string, ctx context.Context) ([]departure, 
 		}
 
 		var destinationName string
-		if len(v.MonitoredVehicleJourney.DestinationName) == 0 {
+		if len(v.MonitoredVehicleJourney.DestinationName) > 0 {
 			destinationName = v.MonitoredVehicleJourney.DestinationName[0].Value
 		} else {
 			destinationName = "unknown"
 		}
 
 		var vehiculeFeatureName string
-		if len(v.MonitoredVehicleJourney.VehicleFeatureRef) != 0 {
+		if len(v.MonitoredVehicleJourney.VehicleFeatureRef) > 0 {
 			vehiculeFeatureName = v.MonitoredVehicleJourney.VehicleFeatureRef[0]
 		} else {
 			vehiculeFeatureName = "none"
