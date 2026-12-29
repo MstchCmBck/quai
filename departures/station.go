@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/url"
 	"strings"
+
+	"github.com/MstchCmBck/quai/cache"
 )
 
 // Holds the in-memory slice of raw station records
@@ -40,13 +42,14 @@ type lineStopRecord struct {
 // It first attempts to load existing data from the local cache
 // and falls back to fetching fresh data via ctx when the cache is empty.
 func InitStations(ctx context.Context) error {
-	stationCache, err := newCache[stationJson]()
+	dir, err := cacheDir(idfmProviderName)
 	if err != nil {
 		return err
 	}
+	stationCache := cache.New[stationJson](dir)
 
 	// Try to retrieve []stationJson from stations.json file first
-	sts, err := stationCache.load("stations")
+	sts, err := stationCache.Load("stations")
 	if err != nil {
 		return err
 	}
@@ -68,7 +71,7 @@ func InitStations(ctx context.Context) error {
 
 	stationDatabase = generateStations(arrets, lineStops)
 
-	err = stationCache.save(stationDatabase, "stations")
+	err = stationCache.Save(stationDatabase, "stations")
 	if err != nil {
 		return err
 	}
@@ -78,10 +81,11 @@ func InitStations(ctx context.Context) error {
 
 // Initialize the arrets cache
 func initArrets(ctx context.Context) ([]arretJson, error) {
-	cache, err := newCache[arretJson]()
+	dir, err := cacheDir(idfmProviderName)
 	if err != nil {
 		return nil, err
 	}
+	c := cache.New[arretJson](dir)
 
 	requesturl, err := url.JoinPath(
 		"https://data.iledefrance-mobilites.fr/api/explore/v2.1/",
@@ -90,12 +94,12 @@ func initArrets(ctx context.Context) ([]arretJson, error) {
 		"exports",
 		"json")
 
-	arrets, err := cache.fetch(requesturl, ctx)
+	arrets, err := fetchDataset[arretJson](ctx, requesturl)
 	if err != nil {
 		return nil, err
 	}
 
-	err = cache.save(arrets, "arrets")
+	err = c.Save(arrets, "arrets")
 	if err != nil {
 		return nil, err
 	}
@@ -105,10 +109,11 @@ func initArrets(ctx context.Context) ([]arretJson, error) {
 
 // Initialize the lineStop cache
 func initLineStop(ctx context.Context) ([]lineStopRecord, error) {
-	cache, err := newCache[lineStopRecord]()
+	dir, err := cacheDir(idfmProviderName)
 	if err != nil {
 		return nil, err
 	}
+	c := cache.New[lineStopRecord](dir)
 
 	requestUrl, err := url.JoinPath(
 		"https://data.iledefrance.fr/api/explore/v2.1/",
@@ -117,12 +122,12 @@ func initLineStop(ctx context.Context) ([]lineStopRecord, error) {
 		"exports",
 		"json")
 
-	linerefs, err := cache.fetch(requestUrl, ctx)
+	linerefs, err := fetchDataset[lineStopRecord](ctx, requestUrl)
 	if err != nil {
 		return nil, err
 	}
 
-	err = cache.save(linerefs, "unformatedlinerefs")
+	err = c.Save(linerefs, "unformatedlinerefs")
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +141,7 @@ func initLineStop(ctx context.Context) ([]lineStopRecord, error) {
 		formated = append(formated, f)
 	}
 
-	err = cache.save(formated, "linerefs")
+	err = c.Save(formated, "linerefs")
 	if err != nil {
 		return nil, err
 	}

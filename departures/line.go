@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/url"
 	"strings"
+
+	"github.com/MstchCmBck/quai/cache"
 )
 
 var lineDatabase []lineJson
@@ -21,12 +23,13 @@ type lineJson struct {
 }
 
 func InitLines(ctx context.Context) error {
-	cache, err := newCache[lineJson]()
+	dir, err := cacheDir(idfmProviderName)
 	if err != nil {
 		return err
 	}
+	c := cache.New[lineJson](dir)
 
-	lineDatabase, err = cache.load("lines")
+	lineDatabase, err = c.Load("lines")
 	if err != nil {
 		return err
 	}
@@ -43,12 +46,12 @@ func InitLines(ctx context.Context) error {
 			"exports",
 			"json")
 
-		lineDatabase, err = cache.fetch(requesturl, ctx)
+		lineDatabase, err = fetchDataset[lineJson](ctx, requesturl)
 		if err != nil {
 			return err
 		}
 
-		err = cache.save(lineDatabase, "lines")
+		err = c.Save(lineDatabase, "lines")
 		if err != nil {
 			return err
 		}

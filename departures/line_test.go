@@ -254,7 +254,7 @@ func preserveLineDatabaseForTest(t *testing.T) {
 
 func writeLineCacheForTest(t *testing.T, cacheHome, contents string) {
 	t.Helper()
-	dir := filepath.Join(cacheHome, "quai")
+	dir := filepath.Join(cacheHome, "quai", idfmProviderName)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatalf("create cache directory: %v", err)
 	}

@@ -2,6 +2,7 @@ package departures
 
 import (
 	"context"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -258,6 +259,32 @@ func TestInitStationsRejectsMalformedCache(t *testing.T) {
 	}
 }
 
+func TestInitStationsIgnoresLegacyCache(t *testing.T) {
+	requireXDGCacheDir(t)
+	preserveStationDatabasesForTest(t)
+	cacheHome := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cacheHome)
+	legacyPath := filepath.Join(cacheHome, "quai", "stations.json")
+	if err := os.MkdirAll(filepath.Dir(legacyPath), 0o700); err != nil {
+		t.Fatalf("create legacy cache directory: %v", err)
+	}
+	legacyContents := `[{"id":"legacy-area","name":"Legacy Central","type":"stop_area","town":"Paris","stops":[],"lines":[]}]`
+	if err := os.WriteFile(legacyPath, []byte(legacyContents), 0o600); err != nil {
+		t.Fatalf("write legacy stations cache: %v", err)
+	}
+	stationDatabase = nil
+	swapHTTPClientForTest(t, characterizationRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return characterizationHTTPResponse(http.StatusOK, `[]`), nil
+	}))
+
+	if err := InitStations(context.Background()); err != nil {
+		t.Fatalf("InitStations() error = %v", err)
+	}
+	if _, found := findStation("Legacy Central"); found {
+		t.Error("findStation() found a station from the legacy cache, want miss")
+	}
+}
+
 func TestInitStationsRejectsInvalidCacheDirectory(t *testing.T) {
 	requireXDGCacheDir(t)
 	preserveStationDatabasesForTest(t)
@@ -291,7 +318,7 @@ func preserveStationDatabasesForTest(t *testing.T) {
 
 func writeStationCacheForTest(t *testing.T, cacheHome, contents string) {
 	t.Helper()
-	dir := filepath.Join(cacheHome, "quai")
+	dir := filepath.Join(cacheHome, "quai", idfmProviderName)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatalf("create cache directory: %v", err)
 	}

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/MstchCmBck/quai/cache"
 )
 
 const characterizationPrimMonitoredCall = `"MonitoredCall": {
@@ -364,7 +366,7 @@ func TestInitCharacterizationColdCacheDatasets(t *testing.T) {
 		t.Errorf("lineDatabase = %#v, want %#v", lineDatabase, wantLines)
 	}
 
-	cacheDir := filepath.Join(cacheHome, "quai")
+	cacheDir := filepath.Join(cacheHome, "quai", idfmProviderName)
 	entries, err := os.ReadDir(cacheDir)
 	if err != nil {
 		t.Fatalf("read cache directory: %v", err)
@@ -385,21 +387,21 @@ func TestInitCharacterizationColdCacheDatasets(t *testing.T) {
 		t.Errorf("cache files = %#v, want %#v", cacheFiles, wantCacheFiles)
 	}
 
-	cachedStations, err := (cache[stationJson]{dir: cacheDir}).load("stations")
+	cachedStations, err := cache.New[stationJson](cacheDir).Load("stations")
 	if err != nil {
 		t.Fatalf("load stations cache: %v", err)
 	}
 	if !reflect.DeepEqual(cachedStations, wantStations) {
 		t.Errorf("stations cache = %#v, want %#v", cachedStations, wantStations)
 	}
-	cachedLines, err := (cache[lineJson]{dir: cacheDir}).load("lines")
+	cachedLines, err := cache.New[lineJson](cacheDir).Load("lines")
 	if err != nil {
 		t.Fatalf("load lines cache: %v", err)
 	}
 	if !reflect.DeepEqual(cachedLines, wantLines) {
 		t.Errorf("lines cache = %#v, want %#v", cachedLines, wantLines)
 	}
-	formattedLineStops, err := (cache[lineStopRecord]{dir: cacheDir}).load("linerefs")
+	formattedLineStops, err := cache.New[lineStopRecord](cacheDir).Load("linerefs")
 	if err != nil {
 		t.Fatalf("load formatted line-stop cache: %v", err)
 	}
@@ -456,12 +458,13 @@ func TestCacheLoadCharacterization(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			c := cache[lineStopRecord]{dir: t.TempDir()}
-			if err := os.WriteFile(filepath.Join(c.dir, "records.json"), []byte(tt.contents), 0o600); err != nil {
+			dir := t.TempDir()
+			c := cache.New[lineStopRecord](dir)
+			if err := os.WriteFile(filepath.Join(dir, "records.json"), []byte(tt.contents), 0o600); err != nil {
 				t.Fatalf("write cache file: %v", err)
 			}
 
-			got, err := c.load("records")
+			got, err := c.Load("records")
 			if tt.wantErr {
 				if err == nil {
 					t.Fatal("load() error = nil, want invalid JSON error")
@@ -484,9 +487,9 @@ func TestCacheSaveCharacterizationRejectsRegularFileDirectory(t *testing.T) {
 	if err := os.WriteFile(cachePath, []byte("not a directory"), 0o600); err != nil {
 		t.Fatalf("write regular file at cache path: %v", err)
 	}
-	c := cache[lineStopRecord]{dir: cachePath}
+	c := cache.New[lineStopRecord](cachePath)
 
-	err := c.save([]lineStopRecord{{LineRef: "line-1", StopPointRef: "stop-1"}}, "records")
+	err := c.Save([]lineStopRecord{{LineRef: "line-1", StopPointRef: "stop-1"}}, "records")
 	if err == nil {
 		t.Fatal("save() error = nil, want MkdirAll failure")
 	}
