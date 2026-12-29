@@ -156,36 +156,50 @@ func getRequest(stopAreaRef, lineRef string, ctx context.Context) ([]departure, 
 			time.RFC3339,
 			v.MonitoredVehicleJourney.MonitoredCall.AimedArrivalTime)
 		if err != nil {
-			return nil, err
+			aimedArrivalTime = time.Time{}
 		}
 
 		aimedDepartureTime, err := time.Parse(
 			time.RFC3339,
 			v.MonitoredVehicleJourney.MonitoredCall.AimedDepartureTime)
 		if err != nil {
-			return nil, err
+			aimedDepartureTime = time.Time{}
 		}
 
 		expectedArrivalTime, err := time.Parse(
 			time.RFC3339,
 			v.MonitoredVehicleJourney.MonitoredCall.ExpectedArrivalTime)
 		if err != nil {
-			return nil, err
+			expectedArrivalTime = time.Time{}
 		}
 
 		expectedDepartureTime, err := time.Parse(
 			time.RFC3339,
 			v.MonitoredVehicleJourney.MonitoredCall.ExpectedDepartureTime)
 		if err != nil {
-			return nil, err
+			expectedDepartureTime = time.Time{}
+		}
+
+		var destinationName string
+		if len(v.MonitoredVehicleJourney.DestinationName) == 0 {
+			destinationName = v.MonitoredVehicleJourney.DestinationName[0].Value
+		} else {
+			destinationName = "unknown"
+		}
+
+		var vehiculeFeatureName string
+		if len(v.MonitoredVehicleJourney.VehicleFeatureRef) != 0 {
+			vehiculeFeatureName = v.MonitoredVehicleJourney.VehicleFeatureRef[0]
+		} else {
+			vehiculeFeatureName = "none"
 		}
 
 		d := departure{
 			line:                  line{},
-			destination:           v.MonitoredVehicleJourney.DestinationName[0].Value,
+			destination:           destinationName,
 			platform:              v.MonitoredVehicleJourney.MonitoredCall.ArrivalPlatformName.Value,
 			status:                v.MonitoredVehicleJourney.MonitoredCall.ArrivalStatus,
-			vehiculeFeature:       v.MonitoredVehicleJourney.VehicleFeatureRef[0],
+			vehiculeFeature:       vehiculeFeatureName,
 			aimedArrivalTime:      aimedArrivalTime,
 			aimedDepartureTime:    aimedDepartureTime,
 			expectedArrivalTime:   expectedArrivalTime,
