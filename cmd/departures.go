@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/MstchCmBck/quai/config"
@@ -27,12 +28,11 @@ var departuresCmd = &cobra.Command{
 		if err != nil {
 			return fmt.Errorf("failed to load API key: %w", err)
 		}
-		if cfg.APIKey == "" {
-			return fmt.Errorf("API key is not configured. Run 'quai init --api-key YOUR_API_KEY' first")
-		}
-
 		p, err := departures.Open(resolveProviderName(cmd, cfg), departures.Settings{APIKey: cfg.APIKey})
 		if err != nil {
+			if errors.Is(err, departures.ErrMissingAPIKey) {
+				return fmt.Errorf("API key is not configured. Run 'quai init --api-key YOUR_API_KEY' first")
+			}
 			return err
 		}
 		board, err := departures.Fetch(cmd.Context(), p, station)

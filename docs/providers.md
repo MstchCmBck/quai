@@ -26,7 +26,19 @@ Warmup(ctx context.Context) error
 
 `quai departures` only requires `departures.Provider`. `quai init` type-asserts `departures.Warmup` and returns an error when the selected provider does not implement it.
 
-Return `departures.ErrStationNotFound` when no station matches and `departures.ErrMissingAPIKey` when required credentials are absent. These sentinel errors may be wrapped with additional context.
+Return `departures.ErrStationNotFound` when no station matches. This sentinel error may be wrapped with additional context.
+
+## Credentials
+
+Each provider owns its credential requirement and returns `departures.ErrMissingAPIKey` when required credentials are absent; `departures.Open` and the CLI do not decide whether a provider needs a key. The CLI maps that sentinel to one generic message telling the user to run `quai init --api-key YOUR_API_KEY`.
+
+`api_key` is currently a top-level setting shared by all providers. Provider-specific configuration in a `[providers.<name>]` table is deferred; do not assume that table is already loaded or persisted.
+
+`quai init` still requires `--api-key`, so a keyless provider cannot be warmed with `quai init` yet. Removing that requirement is a deferred follow-up.
+
+## Station and line coverage
+
+The bundled IDFM adapter drops line refs absent from the line referential before requesting departures, so it never produces departures for those refs. `departures.Board.String` prints any line that appears only in `Departures`, which a different provider may return.
 
 ## Cache data
 
@@ -62,8 +74,6 @@ Users can select the new provider with `--provider <name>` or:
 provider = "<name>"
 ```
 
-## Current configuration limits
-
-`api_key` is currently a top-level setting shared by all providers. Provider-specific configuration in a `[providers.<name>]` table is deferred; do not assume that table is already loaded or persisted.
+## Dependency direction
 
 The dependency direction is strict: provider packages import `departures`, and `cmd` blank-imports providers to register them. The `departures` package must never import a provider implementation.

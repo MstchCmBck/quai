@@ -55,7 +55,7 @@ func (p *provider) warmupLines(ctx context.Context) error {
 	return nil
 }
 
-// Return the line that match the given name.
+// findLine returns the line with the given ID.
 func (p *provider) findLine(id string) (departures.Line, bool) {
 	for _, l := range p.lines {
 		if l.ID == id {

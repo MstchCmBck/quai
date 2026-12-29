@@ -2,6 +2,7 @@ package idfm
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -233,26 +234,78 @@ func TestWarmupStationsRejectsMalformedCache(t *testing.T) {
 	}
 }
 
-func TestWarmupStationsIgnoresLegacyCache(t *testing.T) {
+func TestWarmupIgnoresLegacyCache(t *testing.T) {
+	const (
+		arretsPath    = "/api/explore/v2.1/catalog/datasets/arrets/exports/json"
+		lineStopsPath = "/api/explore/v2.1/catalog/datasets/perimetre-des-donnees-temps-reel-disponibles-sur-la-plateforme-dechanges-stif/exports/json"
+		linesPath     = "/api/explore/v2.1/catalog/datasets/referentiel-des-lignes/exports/json"
+	)
 	cacheHome := t.TempDir()
-	p := newTestProviderAt(t, filepath.Join(cacheHome, "quai", providerName))
-	legacyPath := filepath.Join(cacheHome, "quai", "stations.json")
-	if err := os.MkdirAll(filepath.Dir(legacyPath), 0o700); err != nil {
+	legacyDir := filepath.Join(cacheHome, "quai")
+	legacyFiles := map[string]string{
+		"stations.json":           `[{"id":"legacy-area","name":"Legacy Central","type":"stop_area","town":"Paris","stops":[],"lines":["legacy-line"]}]`,
+		"lines.json":              `[{"id_line":"legacy-line","name_line":"Legacy Line","networkname":"Legacy","transportmode":"bus"}]`,
+		"arrets.json":             `[{"arrid":"legacy-stop","arrname":"Legacy Central","arrtype":"stop_area","arrtown":"Paris","zdaid":"legacy-area"}]`,
+		"linerefs.json":           `[{"line":"legacy-line","siri_stoppointref":"legacy-stop"}]`,
+		"unformatedlinerefs.json": `[{"line":"STIF:Line::legacy-line:","siri_stoppointref":"STIF:StopPoint:Q:legacy-stop:"}]`,
+	}
+	if err := os.MkdirAll(legacyDir, 0o700); err != nil {
 		t.Fatalf("create legacy cache directory: %v", err)
 	}
-	legacyContents := `[{"id":"legacy-area","name":"Legacy Central","type":"stop_area","town":"Paris","stops":[],"lines":[]}]`
-	if err := os.WriteFile(legacyPath, []byte(legacyContents), 0o600); err != nil {
-		t.Fatalf("write legacy stations cache: %v", err)
+	for name, contents := range legacyFiles {
+		if err := os.WriteFile(filepath.Join(legacyDir, name), []byte(contents), 0o600); err != nil {
+			t.Fatalf("write legacy %s cache: %v", name, err)
+		}
 	}
+
+	p := newTestProviderAt(t, filepath.Join(legacyDir, providerName))
 	p.client = &http.Client{Transport: characterizationRoundTripFunc(func(r *http.Request) (*http.Response, error) {
-		return characterizationHTTPResponse(http.StatusOK, `[]`), nil
+		var body string
+		switch r.URL.Path {
+		case arretsPath:
+			body = characterizationArretsFixture
+		case lineStopsPath:
+			body = characterizationLineStopsFixture
+		case linesPath:
+			body = characterizationLinesFixture
+		default:
+			return nil, fmt.Errorf("unexpected request path %q", r.URL.Path)
+		}
+		return characterizationHTTPResponse(http.StatusOK, body), nil
 	}), Timeout: 30 * time.Second}
 
-	if err := p.warmupStations(context.Background()); err != nil {
-		t.Fatalf("warmupStations() error = %v", err)
+	if err := p.Warmup(context.Background()); err != nil {
+		t.Fatalf("Warmup() error = %v", err)
 	}
 	if _, found := p.findStation("Legacy Central"); found {
 		t.Error("findStation() found a station from the legacy cache, want miss")
+	}
+	if _, found := p.findLine("legacy-line"); found {
+		t.Error("findLine() found a line from the legacy cache, want miss")
+	}
+	if _, found := p.findStation("Central"); !found {
+		t.Error("findStation() did not find a station from the downloaded datasets")
+	}
+
+	for name, legacyContents := range legacyFiles {
+		legacyPath := filepath.Join(legacyDir, name)
+		gotLegacy, err := os.ReadFile(legacyPath)
+		if err != nil {
+			t.Fatalf("read legacy %s cache: %v", name, err)
+		}
+		if string(gotLegacy) != legacyContents {
+			t.Errorf("legacy %s cache was modified", name)
+		}
+
+		namespacedPath := filepath.Join(p.dir, name)
+		gotNamespaced, err := os.ReadFile(namespacedPath)
+		if err != nil {
+			t.Errorf("read namespaced %s cache: %v", name, err)
+			continue
+		}
+		if string(gotNamespaced) == legacyContents {
+			t.Errorf("namespaced %s cache adopted the legacy contents", name)
+		}
 	}
 }
 

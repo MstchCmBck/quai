@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/MstchCmBck/quai/departures"
@@ -96,6 +98,26 @@ func TestDeparturesRunERequiresAPIKey(t *testing.T) {
 	}
 	if stdout != "" {
 		t.Errorf("RunE() stdout = %q, want empty", stdout)
+	}
+}
+
+func TestDeparturesRunERejectsUnknownProviderWithoutConfig(t *testing.T) {
+	isolateDeparturesCommandState(t)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+
+	stdout, stderr, err := executeDeparturesRunEForTest(t, "--provider", "nope", "-s", "Central")
+	if !errors.Is(err, departures.ErrUnknownProvider) {
+		t.Fatalf("RunE() error = %v, want ErrUnknownProvider", err)
+	}
+	if !strings.Contains(err.Error(), "available: idfm") {
+		t.Errorf("RunE() error = %q, want available provider list", err)
+	}
+	if stdout != "" {
+		t.Errorf("RunE() stdout = %q, want empty", stdout)
+	}
+	if stderr != "" {
+		t.Errorf("RunE() stderr = %q, want empty", stderr)
 	}
 }
 
@@ -197,6 +219,68 @@ func TestDeparturesRunERejectsUnknownProvider(t *testing.T) {
 	}
 }
 
+func TestDeparturesRunEWithKeylessProvider(t *testing.T) {
+	isolateDeparturesCommandState(t)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+
+	name := newCommandTestProviderName("testcmd-keyless")
+	fixedStation := departures.Station{
+		ID:   "central",
+		Name: "Central",
+		Lines: []departures.Line{
+			{ID: "line-1", Name: "Test Line", Mode: "metro"},
+		},
+	}
+	fixedDepartures := []departures.Departure{{
+		Line:        fixedStation.Lines[0],
+		Destination: "Test Destination",
+	}}
+	departures.Register(name, func(s departures.Settings) (departures.Provider, error) {
+		if s.APIKey != "" {
+			t.Errorf("factory API key = %q, want empty", s.APIKey)
+		}
+		return &keylessDeparturesTestProvider{
+			name:       name,
+			station:    fixedStation,
+			departures: fixedDepartures,
+		}, nil
+	})
+
+	stdout, stderr, err := executeDeparturesRunEForTest(t, "--provider", name, "-s", "Central")
+	if err != nil {
+		t.Fatalf("RunE() error = %v", err)
+	}
+	if !strings.Contains(stdout, "Next departures from station Central:\n") {
+		t.Errorf("RunE() stdout = %q, want board header", stdout)
+	}
+	if !strings.Contains(stdout, "To: Test Destination") {
+		t.Errorf("RunE() stdout = %q, want fixed departure", stdout)
+	}
+	if stderr != "" {
+		t.Errorf("RunE() stderr = %q, want empty", stderr)
+	}
+}
+
+type keylessDeparturesTestProvider struct {
+	name       string
+	station    departures.Station
+	departures []departures.Departure
+}
+
+func (p *keylessDeparturesTestProvider) Name() string { return p.name }
+
+func (p *keylessDeparturesTestProvider) FindStation(_ context.Context, name string) (departures.Station, error) {
+	if name != p.station.Name {
+		return departures.Station{}, departures.ErrStationNotFound
+	}
+	return p.station, nil
+}
+
+func (p *keylessDeparturesTestProvider) Departures(context.Context, departures.Station) ([]departures.Departure, error) {
+	return p.departures, nil
+}
+
 func TestDeparturesRunESelectsProvider(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -285,6 +369,12 @@ func requireXDGCacheDir(t *testing.T) {
 	}
 }
 
+var commandTestProviderNameID atomic.Uint64
+
+func newCommandTestProviderName(prefix string) string {
+	return fmt.Sprintf("%s-%d", prefix, commandTestProviderNameID.Add(1))
+}
+
 func executeDeparturesRunEForTest(t *testing.T, args ...string) (string, string, error) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
@@ -294,6 +384,9 @@ func executeDeparturesRunEForTest(t *testing.T, args ...string) (string, string,
 		SilenceErrors: true,
 		SilenceUsage:  true,
 	}
+	command.Flags().StringVarP(&station, "station", "s", station, "")
+	command.Flags().StringVarP(&line, "line", "l", line, "")
+	command.Flags().StringVarP(&direction, "direction", "d", direction, "")
 	addProviderFlag(command)
 	command.SetArgs(args)
 	command.SetContext(context.Background())

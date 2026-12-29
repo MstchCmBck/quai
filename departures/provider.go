@@ -55,8 +55,9 @@ func Register(name string, f Factory) {
 
 // Open resolves name, applies the per-provider cache directory
 // (os.UserCacheDir()/quai/<name>) when Settings.CacheDir is empty, then calls
-// the factory. An unknown name yields ErrUnknownProvider listing the available
-// providers.
+// the factory. The registration key is authoritative; Provider.Name is only
+// informative and is used in messages. An unknown name yields ErrUnknownProvider
+// listing the available providers.
 func Open(name string, s Settings) (Provider, error) {
 	registryMu.RLock()
 	f, ok := registry[name]

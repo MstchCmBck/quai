@@ -406,6 +406,115 @@ func TestWarmupCharacterizationColdCacheDatasets(t *testing.T) {
 	}
 }
 
+func TestFindStationColdCacheLoadsAndMemoisesReferentials(t *testing.T) {
+	const (
+		arretsPath    = "/api/explore/v2.1/catalog/datasets/arrets/exports/json"
+		lineStopsPath = "/api/explore/v2.1/catalog/datasets/perimetre-des-donnees-temps-reel-disponibles-sur-la-plateforme-dechanges-stif/exports/json"
+		linesPath     = "/api/explore/v2.1/catalog/datasets/referentiel-des-lignes/exports/json"
+	)
+	p := newTestProvider(t)
+	var requestPaths []string
+	swapHTTPClientForTest(p, characterizationRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		requestPaths = append(requestPaths, r.URL.Path)
+		var body string
+		switch r.URL.Path {
+		case arretsPath:
+			body = characterizationArretsFixture
+		case lineStopsPath:
+			body = characterizationLineStopsFixture
+		case linesPath:
+			body = characterizationLinesFixture
+		default:
+			return nil, fmt.Errorf("unexpected request path %q", r.URL.Path)
+		}
+		return characterizationHTTPResponse(http.StatusOK, body), nil
+	}))
+
+	got, err := p.FindStation(context.Background(), "Central")
+	if err != nil {
+		t.Fatalf("FindStation() error = %v", err)
+	}
+	want := departures.Station{
+		ID:   "area-1",
+		Name: "Central",
+		Town: "Paris",
+		Lines: []departures.Line{
+			{ID: "line-1", Name: "IDF Line 1", Mode: "metro"},
+			{ID: "line-2", Name: "IDF Line 2", Mode: "bus"},
+		},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("FindStation() = %#v, want %#v", got, want)
+	}
+	wantRequestPaths := []string{arretsPath, lineStopsPath, linesPath}
+	if !reflect.DeepEqual(requestPaths, wantRequestPaths) {
+		t.Fatalf("request paths = %#v, want %#v", requestPaths, wantRequestPaths)
+	}
+
+	second, err := p.FindStation(context.Background(), "Central")
+	if err != nil {
+		t.Fatalf("second FindStation() error = %v", err)
+	}
+	if !reflect.DeepEqual(second, want) {
+		t.Errorf("second FindStation() = %#v, want %#v", second, want)
+	}
+	if !reflect.DeepEqual(requestPaths, wantRequestPaths) {
+		t.Errorf("request paths after second FindStation() = %#v, want no new requests", requestPaths)
+	}
+}
+
+func TestDeparturesColdCacheLoadsReferentialsBeforePRIMRequests(t *testing.T) {
+	const (
+		arretsPath    = "/api/explore/v2.1/catalog/datasets/arrets/exports/json"
+		lineStopsPath = "/api/explore/v2.1/catalog/datasets/perimetre-des-donnees-temps-reel-disponibles-sur-la-plateforme-dechanges-stif/exports/json"
+		linesPath     = "/api/explore/v2.1/catalog/datasets/referentiel-des-lignes/exports/json"
+		primPath      = "/marketplace/stop-monitoring"
+	)
+	p := newCharacterizationProvider(t)
+	var requestPaths []string
+	var requestedLines []string
+	swapHTTPClientForTest(p, characterizationRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		requestPaths = append(requestPaths, r.URL.Path)
+		var body string
+		switch r.URL.Path {
+		case arretsPath:
+			body = characterizationArretsFixture
+		case lineStopsPath:
+			body = characterizationLineStopsFixture
+		case linesPath:
+			body = characterizationLinesFixture
+		case primPath:
+			requestedLines = append(requestedLines, r.URL.Query().Get("LineRef"))
+			body = characterizationNoDeparturesBody
+		default:
+			return nil, fmt.Errorf("unexpected request path %q", r.URL.Path)
+		}
+		return characterizationHTTPResponse(http.StatusOK, body), nil
+	}))
+
+	got, err := p.Departures(context.Background(), departures.Station{
+		ID: "area-1",
+		Lines: []departures.Line{
+			{ID: "line-1", Name: "IDF Line 1", Mode: "metro"},
+			{ID: "line-2", Name: "IDF Line 2", Mode: "bus"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Departures() error = %v", err)
+	}
+	if len(got) != 0 {
+		t.Errorf("Departures() = %#v, want no departures", got)
+	}
+	wantRequestPaths := []string{arretsPath, lineStopsPath, linesPath, primPath, primPath}
+	if !reflect.DeepEqual(requestPaths, wantRequestPaths) {
+		t.Errorf("request paths = %#v, want %#v", requestPaths, wantRequestPaths)
+	}
+	wantRequestedLines := []string{"STIF:Line::line-1:", "STIF:Line::line-2:"}
+	if !reflect.DeepEqual(requestedLines, wantRequestedLines) {
+		t.Errorf("PRIM line refs = %#v, want one request per line %#v", requestedLines, wantRequestedLines)
+	}
+}
+
 func TestStopMonitoringCharacterizationDeliveryShapes(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -561,7 +670,14 @@ func TestDeparturesCharacterizationGoldenBoardRequestOrder(t *testing.T) {
 
 func TestDeparturesCharacterizationFailFast(t *testing.T) {
 	p := newCharacterizationProvider(t)
-	seedCharacterizationBoardCaches(t, p)
+	writeStationCacheForTest(t, p.dir, `[
+	{"id":"42587","name":"Central","type":"stop_area","town":"Paris","stops":["stop-1"],"lines":["line-1","line-2","line-3"]}
+]`)
+	writeLineCacheForTest(t, p.dir, `[
+	{"id_line":"line-1","name_line":"Line 1","networkname":"IDF","transportmode":"metro"},
+	{"id_line":"line-2","name_line":"Line 2","networkname":"IDF","transportmode":"bus"},
+	{"id_line":"line-3","name_line":"Line 3","networkname":"IDF","transportmode":"tram"}
+]`)
 
 	var requests [][2]string
 	swapHTTPClientForTest(p, characterizationRoundTripFunc(func(r *http.Request) (*http.Response, error) {
@@ -590,6 +706,9 @@ func TestDeparturesCharacterizationFailFast(t *testing.T) {
 	wantRequests := [][2]string{
 		{"STIF:StopArea:SP:42587:", "STIF:Line::line-1:"},
 		{"STIF:StopArea:SP:42587:", "STIF:Line::line-2:"},
+	}
+	if len(requests) == 3 && requests[2][1] == "STIF:Line::line-3:" {
+		t.Error("third line was requested after the second line failed")
 	}
 	if !reflect.DeepEqual(requests, wantRequests) {
 		t.Errorf("requests = %#v, want station-line order %#v", requests, wantRequests)

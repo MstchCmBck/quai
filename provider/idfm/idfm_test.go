@@ -31,6 +31,16 @@ func TestNewWithExplicitSettings(t *testing.T) {
 	}
 }
 
+func TestNewRequiresAPIKey(t *testing.T) {
+	constructed, err := New(departures.Settings{CacheDir: t.TempDir()})
+	if !errors.Is(err, departures.ErrMissingAPIKey) {
+		t.Fatalf("New() error = %v, want ErrMissingAPIKey", err)
+	}
+	if constructed != nil {
+		t.Errorf("New() provider = %#v, want nil", constructed)
+	}
+}
+
 func TestNewUsesProviderNamespacedUserCacheDir(t *testing.T) {
 	requireXDGCacheDir(t)
 	cacheHome := t.TempDir()
@@ -52,7 +62,7 @@ func TestNewRejectsInvalidUserCacheDir(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", "relative-cache")
 
-	constructed, err := New(departures.Settings{})
+	constructed, err := New(departures.Settings{APIKey: "k"})
 	if err == nil {
 		t.Fatal("New() error = nil, want cache directory error")
 	}
@@ -89,14 +99,20 @@ func TestFindStationLoadsReferentialsLazily(t *testing.T) {
 	if !p.warm {
 		t.Error("warm = false after FindStation(), want true")
 	}
+}
 
-	_, err = p.FindStation(context.Background(), "Missing")
+func TestFindStationNotFound(t *testing.T) {
+	p := &provider{warm: true}
+	got, err := p.FindStation(context.Background(), "Central")
 	if !errors.Is(err, departures.ErrStationNotFound) {
 		t.Errorf("FindStation() error = %v, want ErrStationNotFound", err)
 	}
-	wantErr := "station not found: no stations exist with the name Missing"
+	wantErr := "No stations exist with the name Central"
 	if err == nil || err.Error() != wantErr {
 		t.Errorf("FindStation() error = %q, want %q", err, wantErr)
+	}
+	if !reflect.DeepEqual(got, departures.Station{}) {
+		t.Errorf("FindStation() station = %#v, want zero value", got)
 	}
 }
 

@@ -4,7 +4,6 @@ package idfm
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -20,10 +19,10 @@ func init() { departures.Register(providerName, New) }
 type provider struct {
 	dir      string // cache directory (already provider-namespaced when supplied)
 	apiKey   string
-	client   *http.Client  // seam: tests substitute client.Transport
-	stations []stationJSON // was the package global stationDatabase
-	lines    []lineJSON    // was the package global lineDatabase
-	warm     bool          // referentials loaded successfully
+	client   *http.Client // seam: tests substitute client.Transport
+	stations []stationJSON
+	lines    []lineJSON
+	warm     bool // referentials loaded successfully
 }
 
 // New constructs the IDFM provider.
@@ -35,6 +34,10 @@ func New(s departures.Settings) (departures.Provider, error) {
 			return nil, err
 		}
 		s.CacheDir = filepath.Join(d, "quai", providerName)
+	}
+	// The provider owns its credential requirement; Open and the CLI do not.
+	if s.APIKey == "" {
+		return nil, departures.ErrMissingAPIKey
 	}
 
 	return &provider{
@@ -69,6 +72,14 @@ func (p *provider) ensureReferentials(ctx context.Context) error {
 	return nil
 }
 
+// stationNotFoundError reports a station name that matched no referential entry.
+// The message is the long-standing user-facing text; Unwrap exposes
+// departures.ErrStationNotFound so callers can use errors.Is.
+type stationNotFoundError struct{ name string }
+
+func (e stationNotFoundError) Error() string { return "No stations exist with the name " + e.name }
+func (e stationNotFoundError) Unwrap() error { return departures.ErrStationNotFound }
+
 // FindStation is an exact, case-sensitive match on the station name.
 func (p *provider) FindStation(ctx context.Context, name string) (departures.Station, error) {
 	if err := p.ensureReferentials(ctx); err != nil {
@@ -76,7 +87,7 @@ func (p *provider) FindStation(ctx context.Context, name string) (departures.Sta
 	}
 	station, found := p.findStation(name)
 	if !found {
-		return departures.Station{}, fmt.Errorf("%w: no stations exist with the name %s", departures.ErrStationNotFound, name)
+		return departures.Station{}, stationNotFoundError{name: name}
 	}
 	return station, nil
 }

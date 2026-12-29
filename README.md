@@ -36,6 +36,8 @@ quai departures --station "Gallieni - Jonas"
 
 The API key configured by `quai init` is required. `--station` / `-s` is required and must equal a station name exactly as it appears in the IDFM "Arrêts" dataset: matching is a plain case-sensitive comparison, so case, accents, and punctuation must match, and a full MonitoringRef such as `STIF:StopArea:SP:42587:` does not match. Use `--provider` / `-p` to override the configured provider for this invocation. `--line` / `-l` and `--direction` / `-d` are accepted but currently ignored; they have no effect on the request or the output.
 
+For the bundled IDFM adapter, departures are only fetched and displayed for lines present in the line referential; line refs absent from it are dropped before any request is made.
+
 For each line served by the station, one sequential request is sent to `https://prim.iledefrance-mobilites.fr/marketplace/stop-monitoring` with `MonitoringRef=STIF:StopArea:SP:<zdaid>:`, `LineRef=STIF:Line::<id_line>:`, and the configured key in the `apikey` header.
 
 The output starts with the header `Next departures from station <name>:`, emitted once. Each line appears as `Line:<networkname> <name_line>:`, followed by `  No departures` when there is nothing, or one indented row per departure:
