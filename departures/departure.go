@@ -33,6 +33,9 @@ func getAllDepartures(station station, ctx context.Context) ([]departure, error)
 		if err != nil {
 			return nil, err
 		}
+		for i := range d {
+			d[i].line = line
+		}
 		departs = append(departs, d...)
 	}
 	return departs, nil
