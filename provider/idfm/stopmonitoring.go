@@ -1,4 +1,4 @@
-package departures
+package idfm
 
 import (
 	"bytes"
@@ -8,25 +8,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"time"
 
-	"github.com/MstchCmBck/quai/config"
+	"github.com/MstchCmBck/quai/departures"
 )
-
-// Get all the departures for each line of the given station.
-func getAllDepartures(station Station, ctx context.Context) ([]Departure, error) {
-	var departs []Departure
-	for _, line := range station.Lines {
-		d, err := getRequest(wrapStopArea(station.ID), wrapLineRef(line.ID), ctx)
-		if err != nil {
-			return nil, err
-		}
-		for i := range d {
-			d[i].Line = line
-		}
-		departs = append(departs, d...)
-	}
-	return departs, nil
-}
 
 type stopMonitoringResponse struct {
 	Siri struct {
@@ -104,8 +89,8 @@ type reference struct {
 	Value string `json:"value"`
 }
 
-// Retrieve the []Departure from a GET REST request.
-func getRequest(stopAreaRef, lineRef string, ctx context.Context) ([]Departure, error) {
+// stopMonitoring retrieves the []Departure from a GET REST request.
+func (p *provider) stopMonitoring(ctx context.Context, stopAreaRef, lineRef string) ([]departures.Departure, error) {
 	endpoint, err := url.JoinPath(
 		"https://prim.iledefrance-mobilites.fr/marketplace",
 		"stop-monitoring")
@@ -131,16 +116,10 @@ func getRequest(stopAreaRef, lineRef string, ctx context.Context) ([]Departure, 
 		return nil, err
 	}
 
-	config := config.New(config.TOMLMarshaler{})
-	apiKey, err := config.GetApi()
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Set("apikey", apiKey)
+	req.Header.Set("apikey", p.apiKey)
 	req.Header.Set("Accept", "application/json")
 
-	response, err := httpClient.Do(req)
+	response, err := p.client.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +139,7 @@ func getRequest(stopAreaRef, lineRef string, ctx context.Context) ([]Departure, 
 		visits = append(visits, d.MonitoredStopVisit...)
 	}
 
-	var departures []Departure
+	var departs []departures.Departure
 	for _, v := range visits {
 		aimedArrivalTime, err := parseTime(
 			v.MonitoredVehicleJourney.MonitoredCall.AimedArrivalTime)
@@ -200,8 +179,8 @@ func getRequest(stopAreaRef, lineRef string, ctx context.Context) ([]Departure, 
 			vehicleFeatureName = "none"
 		}
 
-		d := Departure{
-			Line:                  Line{},
+		d := departures.Departure{
+			Line:                  departures.Line{},
 			Destination:           destinationName,
 			Platform:              v.MonitoredVehicleJourney.MonitoredCall.ArrivalPlatformName.Value,
 			Status:                v.MonitoredVehicleJourney.MonitoredCall.ArrivalStatus,
@@ -211,8 +190,52 @@ func getRequest(stopAreaRef, lineRef string, ctx context.Context) ([]Departure, 
 			ExpectedArrivalTime:   expectedArrivalTime,
 			ExpectedDepartureTime: expectedDepartureTime,
 		}
-		departures = append(departures, d)
+		departs = append(departs, d)
 	}
 
-	return departures, nil
+	return departs, nil
+}
+
+// fetchDataset GETs url and decodes a JSON array of T.
+func fetchDataset[T any](ctx context.Context, client *http.Client, url string) ([]T, error) {
+	var records []T
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodGet,
+		url,
+		nil)
+	if err != nil {
+		return nil, err
+	}
+
+	response, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+
+	if response.StatusCode != http.StatusOK {
+		err := fmt.Errorf("Unexpected HTTP status: %d", response.StatusCode)
+		return nil, err
+	}
+
+	err = json.UnmarshalRead(response.Body, &records)
+	if err != nil {
+		return nil, err
+	}
+
+	return records, nil
+}
+
+// Parses a SIRI timestamp, treating an empty value as an absent timestamp.
+func parseTime(raw string) (time.Time, error) {
+	if raw == "" {
+		return time.Time{}, nil
+	}
+
+	t, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("invalid timestamp %q: %w", raw, err)
+	}
+	return t, nil
 }

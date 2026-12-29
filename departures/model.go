@@ -1,7 +1,6 @@
 package departures
 
 import (
-	"fmt"
 	"strings"
 	"time"
 )
@@ -19,7 +18,7 @@ func (l Line) String() string {
 }
 
 // Station is a place where departures are monitored. ID is opaque and
-// provider-native (unwrapped: "42587", not "STIF:StopArea:SP:42587:").
+// provider-native.
 type Station struct {
 	ID    string
 	Name  string
@@ -76,19 +75,6 @@ func (d Departure) String() string {
 	b.WriteString(d.Status)
 
 	return b.String()
-}
-
-// Parses a SIRI timestamp, treating an empty value as an absent timestamp.
-func parseTime(raw string) (time.Time, error) {
-	if raw == "" {
-		return time.Time{}, nil
-	}
-
-	t, err := time.Parse(time.RFC3339, raw)
-	if err != nil {
-		return time.Time{}, fmt.Errorf("invalid timestamp %q: %w", raw, err)
-	}
-	return t, nil
 }
 
 // Formats a timestamp in local time as HH:MM:SS, or a placeholder when absent.

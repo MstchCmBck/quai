@@ -3,7 +3,6 @@ package departures
 import (
 	"context"
 	"errors"
-	"fmt"
 )
 
 var (
@@ -45,34 +44,4 @@ type Provider interface {
 // Warmup initializes the referentials needed by a provider.
 type Warmup interface {
 	Warmup(ctx context.Context) error
-}
-
-// adapter is the in-package IDFM implementation, kept here until the move to
-// provider/idfm. It exists to prove the ports are satisfiable.
-type adapter struct{}
-
-var _ Provider = (*adapter)(nil)
-var _ Warmup = (*adapter)(nil)
-
-func (*adapter) Name() string {
-	return "idfm"
-}
-
-func (*adapter) Warmup(ctx context.Context) error {
-	if err := InitStations(ctx); err != nil {
-		return err
-	}
-	return InitLines(ctx)
-}
-
-func (*adapter) FindStation(ctx context.Context, name string) (Station, error) {
-	station, found := findStation(name)
-	if !found {
-		return Station{}, fmt.Errorf("%w: no stations exist with the name %s", ErrStationNotFound, name)
-	}
-	return station, nil
-}
-
-func (*adapter) Departures(ctx context.Context, station Station) ([]Departure, error) {
-	return getAllDepartures(station, ctx)
 }

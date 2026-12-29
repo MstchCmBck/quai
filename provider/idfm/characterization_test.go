@@ -1,4 +1,4 @@
-package departures
+package idfm
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/MstchCmBck/quai/cache"
+	"github.com/MstchCmBck/quai/departures"
 )
 
 const characterizationPrimMonitoredCall = `"MonitoredCall": {
@@ -136,11 +137,15 @@ func (f characterizationRoundTripFunc) RoundTrip(r *http.Request) (*http.Respons
 	return f(r)
 }
 
-func swapHTTPClientForTest(t *testing.T, rt http.RoundTripper) {
+func swapHTTPClientForTest(p *provider, rt http.RoundTripper) {
+	p.client = &http.Client{Transport: rt, Timeout: 30 * time.Second}
+}
+
+func newCharacterizationProvider(t *testing.T) *provider {
 	t.Helper()
-	original := httpClient
-	httpClient = &http.Client{Transport: rt, Timeout: 30 * time.Second}
-	t.Cleanup(func() { httpClient = original })
+	p := newTestProvider(t)
+	p.apiKey = "test-api-key"
+	return p
 }
 
 func characterizationHTTPResponse(status int, body string) *http.Response {
@@ -151,39 +156,23 @@ func characterizationHTTPResponse(status int, body string) *http.Response {
 	}
 }
 
-func seedCharacterizationConfig(t *testing.T) {
+func seedCharacterizationBoardCaches(t *testing.T, p *provider) {
 	t.Helper()
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	path := filepath.Join(home, ".config", "quai", "config.toml")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatalf("create config directory: %v", err)
-	}
-	if err := os.WriteFile(path, []byte("api_key = \"test-api-key\"\n"), 0o600); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+	writeStationCacheForTest(t, p.dir, characterizationStationsCacheFixture)
+	writeLineCacheForTest(t, p.dir, characterizationBoardLinesCacheFixture)
 }
 
-func seedCharacterizationBoardCaches(t *testing.T) {
-	t.Helper()
-	requireXDGCacheDir(t)
-	cacheHome := t.TempDir()
-	t.Setenv("XDG_CACHE_HOME", cacheHome)
-	writeStationCacheForTest(t, cacheHome, characterizationStationsCacheFixture)
-	writeLineCacheForTest(t, cacheHome, characterizationBoardLinesCacheFixture)
-}
-
-func TestGetRequestCharacterizationWireFormat(t *testing.T) {
-	seedCharacterizationConfig(t)
+func TestStopMonitoringCharacterizationWireFormat(t *testing.T) {
+	p := newCharacterizationProvider(t)
 	var requests []*http.Request
-	swapHTTPClientForTest(t, characterizationRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+	swapHTTPClientForTest(p, characterizationRoundTripFunc(func(r *http.Request) (*http.Response, error) {
 		requests = append(requests, r)
 		return characterizationHTTPResponse(http.StatusOK, characterizationPrimStopMonitoringBody), nil
 	}))
 
-	got, err := getRequest("STIF:StopArea:SP:42587:", "STIF:Line::line-1:", context.Background())
+	got, err := p.stopMonitoring(context.Background(), "STIF:StopArea:SP:42587:", "STIF:Line::line-1:")
 	if err != nil {
-		t.Fatalf("getRequest() error = %v", err)
+		t.Fatalf("stopMonitoring() error = %v", err)
 	}
 	if len(requests) != 1 {
 		t.Fatalf("recorded requests = %d, want 1", len(requests))
@@ -208,7 +197,7 @@ func TestGetRequestCharacterizationWireFormat(t *testing.T) {
 		t.Errorf("Accept header = %q, want application/json", got)
 	}
 
-	want := []Departure{{
+	want := []departures.Departure{{
 		Destination:           "Melun",
 		Platform:              "4",
 		Status:                "OnTime",
@@ -217,14 +206,14 @@ func TestGetRequestCharacterizationWireFormat(t *testing.T) {
 		AimedDepartureTime:    time.Date(2026, time.March, 4, 9, 1, 0, 0, time.UTC),
 		ExpectedArrivalTime:   time.Date(2026, time.March, 4, 9, 2, 0, 0, time.UTC),
 		ExpectedDepartureTime: time.Date(2026, time.March, 4, 9, 3, 0, 0, time.UTC),
-		Line:                  Line{},
+		Line:                  departures.Line{},
 	}}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("getRequest() departures = %#v, want %#v", got, want)
+		t.Errorf("stopMonitoring() departures = %#v, want %#v", got, want)
 	}
 }
 
-func TestGetRequestCharacterizationErrorsAndDefaults(t *testing.T) {
+func TestStopMonitoringCharacterizationErrorsAndDefaults(t *testing.T) {
 	tests := []struct {
 		name            string
 		status          int
@@ -265,35 +254,35 @@ func TestGetRequestCharacterizationErrorsAndDefaults(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			seedCharacterizationConfig(t)
+			p := newCharacterizationProvider(t)
 			status := tt.status
 			if status == 0 {
 				status = http.StatusOK
 			}
-			swapHTTPClientForTest(t, characterizationRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+			swapHTTPClientForTest(p, characterizationRoundTripFunc(func(r *http.Request) (*http.Response, error) {
 				return characterizationHTTPResponse(status, tt.body), nil
 			}))
 
-			got, err := getRequest("STIF:StopArea:SP:42587:", "STIF:Line::line-1:", context.Background())
+			got, err := p.stopMonitoring(context.Background(), "STIF:StopArea:SP:42587:", "STIF:Line::line-1:")
 			if tt.wantErr != "" {
 				if err == nil {
-					t.Fatal("getRequest() error = nil, want error")
+					t.Fatal("stopMonitoring() error = nil, want error")
 				}
 				if tt.exactErr && err.Error() != tt.wantErr {
-					t.Errorf("getRequest() error = %q, want exactly %q", err, tt.wantErr)
+					t.Errorf("stopMonitoring() error = %q, want exactly %q", err, tt.wantErr)
 				} else if !tt.exactErr && !strings.Contains(err.Error(), tt.wantErr) {
-					t.Errorf("getRequest() error = %q, want text %q", err, tt.wantErr)
+					t.Errorf("stopMonitoring() error = %q, want text %q", err, tt.wantErr)
 				}
 				if got != nil {
-					t.Errorf("getRequest() departures = %#v, want nil on error", got)
+					t.Errorf("stopMonitoring() departures = %#v, want nil on error", got)
 				}
 				return
 			}
 			if err != nil {
-				t.Fatalf("getRequest() error = %v", err)
+				t.Fatalf("stopMonitoring() error = %v", err)
 			}
 			if len(got) != tt.wantCount {
-				t.Fatalf("len(getRequest()) = %d, want %d", len(got), tt.wantCount)
+				t.Fatalf("len(stopMonitoring()) = %d, want %d", len(got), tt.wantCount)
 			}
 			if got[0].Destination != tt.wantDestination {
 				t.Errorf("destination = %q, want %q", got[0].Destination, tt.wantDestination)
@@ -305,11 +294,10 @@ func TestGetRequestCharacterizationErrorsAndDefaults(t *testing.T) {
 	}
 }
 
-func TestInitCharacterizationColdCacheDatasets(t *testing.T) {
-	requireXDGCacheDir(t)
-	preserveStationDatabasesForTest(t)
+func TestWarmupCharacterizationColdCacheDatasets(t *testing.T) {
 	cacheHome := t.TempDir()
-	t.Setenv("XDG_CACHE_HOME", cacheHome)
+	cacheDir := filepath.Join(cacheHome, "quai", providerName)
+	p := newTestProviderAt(t, cacheDir)
 
 	const (
 		arretsPath    = "/api/explore/v2.1/catalog/datasets/arrets/exports/json"
@@ -317,7 +305,7 @@ func TestInitCharacterizationColdCacheDatasets(t *testing.T) {
 		linesPath     = "/api/explore/v2.1/catalog/datasets/referentiel-des-lignes/exports/json"
 	)
 	var requestPaths []string
-	swapHTTPClientForTest(t, characterizationRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+	swapHTTPClientForTest(p, characterizationRoundTripFunc(func(r *http.Request) (*http.Response, error) {
 		requestPaths = append(requestPaths, r.URL.Path)
 		var body string
 		switch r.URL.Path {
@@ -333,18 +321,21 @@ func TestInitCharacterizationColdCacheDatasets(t *testing.T) {
 		return characterizationHTTPResponse(http.StatusOK, body), nil
 	}))
 
-	if err := InitStations(context.Background()); err != nil {
-		t.Fatalf("InitStations() error = %v", err)
+	if err := p.Warmup(context.Background()); err != nil {
+		t.Fatalf("Warmup() error = %v", err)
 	}
-	if err := InitLines(context.Background()); err != nil {
-		t.Fatalf("InitLines() error = %v", err)
+	if !p.warm {
+		t.Fatal("warm = false after successful Warmup(), want true")
+	}
+	if err := p.Warmup(context.Background()); err != nil {
+		t.Fatalf("second Warmup() error = %v", err)
 	}
 
 	wantRequestPaths := []string{arretsPath, lineStopsPath, linesPath}
 	if !reflect.DeepEqual(requestPaths, wantRequestPaths) {
 		t.Errorf("request paths = %#v, want %#v", requestPaths, wantRequestPaths)
 	}
-	wantStations := []stationJson{
+	wantStations := []stationJSON{
 		{
 			ID: "area-1", Name: "Central", Type: "stop_area", Town: "Paris",
 			Stops: []string{"stop-1", "stop-2"}, Lines: []string{"line-1", "line-2"},
@@ -354,19 +345,18 @@ func TestInitCharacterizationColdCacheDatasets(t *testing.T) {
 			Stops: []string{"stop-3"}, Lines: []string{"line-3"},
 		},
 	}
-	if !reflect.DeepEqual(stationDatabase, wantStations) {
-		t.Errorf("stationDatabase = %#v, want %#v", stationDatabase, wantStations)
+	if !reflect.DeepEqual(p.stations, wantStations) {
+		t.Errorf("p.stations = %#v, want %#v", p.stations, wantStations)
 	}
-	wantLines := []lineJson{
+	wantLines := []lineJSON{
 		{ID: "line-1", Name: "Line 1", Network: "IDF", TransportMode: "metro"},
 		{ID: "line-2", Name: "Line 2", Network: "IDF", TransportMode: "bus"},
 		{ID: "line-3", Name: "Line 3", Network: "IDF", TransportMode: "tram"},
 	}
-	if !reflect.DeepEqual(lineDatabase, wantLines) {
-		t.Errorf("lineDatabase = %#v, want %#v", lineDatabase, wantLines)
+	if !reflect.DeepEqual(p.lines, wantLines) {
+		t.Errorf("p.lines = %#v, want %#v", p.lines, wantLines)
 	}
 
-	cacheDir := filepath.Join(cacheHome, "quai", idfmProviderName)
 	entries, err := os.ReadDir(cacheDir)
 	if err != nil {
 		t.Fatalf("read cache directory: %v", err)
@@ -387,14 +377,14 @@ func TestInitCharacterizationColdCacheDatasets(t *testing.T) {
 		t.Errorf("cache files = %#v, want %#v", cacheFiles, wantCacheFiles)
 	}
 
-	cachedStations, err := cache.New[stationJson](cacheDir).Load("stations")
+	cachedStations, err := cache.New[stationJSON](cacheDir).Load("stations")
 	if err != nil {
 		t.Fatalf("load stations cache: %v", err)
 	}
 	if !reflect.DeepEqual(cachedStations, wantStations) {
 		t.Errorf("stations cache = %#v, want %#v", cachedStations, wantStations)
 	}
-	cachedLines, err := cache.New[lineJson](cacheDir).Load("lines")
+	cachedLines, err := cache.New[lineJSON](cacheDir).Load("lines")
 	if err != nil {
 		t.Fatalf("load lines cache: %v", err)
 	}
@@ -416,7 +406,7 @@ func TestInitCharacterizationColdCacheDatasets(t *testing.T) {
 	}
 }
 
-func TestGetRequestCharacterizationStopMonitoringDeliveryShapes(t *testing.T) {
+func TestStopMonitoringCharacterizationDeliveryShapes(t *testing.T) {
 	tests := []struct {
 		name      string
 		body      string
@@ -429,17 +419,17 @@ func TestGetRequestCharacterizationStopMonitoringDeliveryShapes(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			seedCharacterizationConfig(t)
-			swapHTTPClientForTest(t, characterizationRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+			p := newCharacterizationProvider(t)
+			swapHTTPClientForTest(p, characterizationRoundTripFunc(func(r *http.Request) (*http.Response, error) {
 				return characterizationHTTPResponse(http.StatusOK, tt.body), nil
 			}))
 
-			got, err := getRequest("STIF:StopArea:SP:42587:", "STIF:Line::line-1:", context.Background())
+			got, err := p.stopMonitoring(context.Background(), "STIF:StopArea:SP:42587:", "STIF:Line::line-1:")
 			if err != nil {
-				t.Fatalf("getRequest() error = %v", err)
+				t.Fatalf("stopMonitoring() error = %v", err)
 			}
 			if len(got) != tt.wantCount {
-				t.Errorf("len(getRequest()) = %d, want %d", len(got), tt.wantCount)
+				t.Errorf("len(stopMonitoring()) = %d, want %d", len(got), tt.wantCount)
 			}
 		})
 	}
@@ -511,10 +501,9 @@ func TestCacheSaveCharacterizationRejectsRegularFileDirectory(t *testing.T) {
 	}
 }
 
-func TestNewCharacterizationGoldenBoard(t *testing.T) {
-	preserveStationDatabasesForTest(t)
-	seedCharacterizationBoardCaches(t)
-	seedCharacterizationConfig(t)
+func TestDeparturesCharacterizationGoldenBoardRequestOrder(t *testing.T) {
+	p := newCharacterizationProvider(t)
+	seedCharacterizationBoardCaches(t, p)
 
 	aimedArrival := time.Date(2026, time.March, 4, 9, 15, 0, 0, time.Local)
 	aimedDeparture := time.Date(2026, time.March, 4, 9, 16, 0, 0, time.Local)
@@ -529,7 +518,7 @@ func TestNewCharacterizationGoldenBoard(t *testing.T) {
 	)
 
 	var requestedLines []string
-	swapHTTPClientForTest(t, characterizationRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+	swapHTTPClientForTest(p, characterizationRoundTripFunc(func(r *http.Request) (*http.Response, error) {
 		lineRef := r.URL.Query().Get("LineRef")
 		requestedLines = append(requestedLines, lineRef)
 		switch lineRef {
@@ -542,17 +531,27 @@ func TestNewCharacterizationGoldenBoard(t *testing.T) {
 		}
 	}))
 
-	got, err := New("Central", context.Background())
+	got, err := departures.Fetch(context.Background(), p, "Central")
 	if err != nil {
-		t.Fatalf("New() error = %v", err)
+		t.Fatalf("Fetch() error = %v", err)
 	}
-	want := "Next departures from station Central:\n" +
-		"\nLine:IDF Line 1:\n" +
-		"  To: Melun - On Platform: 4 - Train length: MI09 - Aimed Arrival Time: 09:15:00 - Aimed Departure Time: 09:16:00 - Expected Arrival Time: 09:17:00 - Expected Departure Time: 09:18:00 - Status: On Time\n" +
-		"\nLine:IDF Line 2:\n" +
-		"  No departures\n"
-	if got.String() != want {
-		t.Errorf("New().String() =\n%q\nwant:\n%q", got.String(), want)
+	wantStation := departures.Station{
+		ID:   "42587",
+		Name: "Central",
+		Town: "Paris",
+		Lines: []departures.Line{
+			{ID: "line-1", Name: "IDF Line 1", Mode: "metro"},
+			{ID: "line-2", Name: "IDF Line 2", Mode: "bus"},
+		},
+	}
+	if !reflect.DeepEqual(got.Station, wantStation) {
+		t.Errorf("Fetch() station = %#v, want %#v", got.Station, wantStation)
+	}
+	if len(got.Departures) != 1 {
+		t.Fatalf("len(Fetch() departures) = %d, want 1", len(got.Departures))
+	}
+	if got.Departures[0].Line != wantStation.Lines[0] {
+		t.Errorf("departure line = %#v, want unwrapped line %#v", got.Departures[0].Line, wantStation.Lines[0])
 	}
 	wantRequestedLines := []string{"STIF:Line::line-1:", "STIF:Line::line-2:"}
 	if !reflect.DeepEqual(requestedLines, wantRequestedLines) {
@@ -560,26 +559,12 @@ func TestNewCharacterizationGoldenBoard(t *testing.T) {
 	}
 }
 
-func TestDepartureStringCharacterizationZeroTimes(t *testing.T) {
-	got := (Departure{
-		Destination:    "Melun",
-		Platform:       "4",
-		VehicleFeature: "MI09",
-		Status:         "Unknown",
-	}).String()
-	want := "To: Melun - On Platform: 4 - Train length: MI09 - Aimed Arrival Time: --:--:-- - Aimed Departure Time: --:--:-- - Expected Arrival Time: --:--:-- - Expected Departure Time: --:--:-- - Status: Unknown"
-	if got != want {
-		t.Errorf("departure.String() = %q, want %q", got, want)
-	}
-}
-
-func TestNewCharacterizationFailFast(t *testing.T) {
-	preserveStationDatabasesForTest(t)
-	seedCharacterizationBoardCaches(t)
-	seedCharacterizationConfig(t)
+func TestDeparturesCharacterizationFailFast(t *testing.T) {
+	p := newCharacterizationProvider(t)
+	seedCharacterizationBoardCaches(t, p)
 
 	var requests [][2]string
-	swapHTTPClientForTest(t, characterizationRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+	swapHTTPClientForTest(p, characterizationRoundTripFunc(func(r *http.Request) (*http.Response, error) {
 		lineRef := r.URL.Query().Get("LineRef")
 		requests = append(requests, [2]string{r.URL.Query().Get("MonitoringRef"), lineRef})
 		switch lineRef {
@@ -592,15 +577,15 @@ func TestNewCharacterizationFailFast(t *testing.T) {
 		}
 	}))
 
-	got, err := New("Central", context.Background())
+	got, err := departures.Fetch(context.Background(), p, "Central")
 	if err == nil {
-		t.Fatal("New() error = nil, want second line request failure")
+		t.Fatal("Fetch() error = nil, want second line request failure")
 	}
 	if want := "Get request on endpoint StopMonitoring fails"; err.Error() != want {
-		t.Errorf("New() error = %q, want %q", err, want)
+		t.Errorf("Fetch() error = %q, want %q", err, want)
 	}
-	if !reflect.DeepEqual(got, Board{}) {
-		t.Errorf("New() board = %#v, want zero value on error", got)
+	if !reflect.DeepEqual(got, departures.Board{}) {
+		t.Errorf("Fetch() board = %#v, want zero value on error", got)
 	}
 	wantRequests := [][2]string{
 		{"STIF:StopArea:SP:42587:", "STIF:Line::line-1:"},

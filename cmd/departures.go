@@ -5,6 +5,7 @@ import (
 
 	"github.com/MstchCmBck/quai/config"
 	"github.com/MstchCmBck/quai/departures"
+	"github.com/MstchCmBck/quai/provider/idfm"
 	"github.com/spf13/cobra"
 )
 
@@ -31,12 +32,16 @@ var departuresCmd = &cobra.Command{
 			return fmt.Errorf("API key is not configured. Run 'quai init --api-key YOUR_API_KEY' first")
 		}
 
-		departures, err := departures.New(station, cmd.Context())
+		provider, err := idfm.New(departures.Settings{APIKey: storedAPIKey})
+		if err != nil {
+			return err
+		}
+		board, err := departures.Fetch(cmd.Context(), provider, station)
 		if err != nil {
 			return err
 		}
 
-		fmt.Fprint(cmd.OutOrStdout(), departures.String())
+		fmt.Fprint(cmd.OutOrStdout(), board.String())
 		return nil
 	},
 }

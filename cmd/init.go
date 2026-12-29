@@ -5,6 +5,7 @@ import (
 
 	"github.com/MstchCmBck/quai/config"
 	"github.com/MstchCmBck/quai/departures"
+	"github.com/MstchCmBck/quai/provider/idfm"
 	"github.com/spf13/cobra"
 )
 
@@ -31,16 +32,18 @@ var initCmd = &cobra.Command{
 
 		fmt.Fprintf(cmd.OutOrStdout(), "Successfully initialized quai! Configuration saved to %s\n", configPath)
 
-		err = departures.InitStations(cmd.Context())
+		provider, err := idfm.New(departures.Settings{APIKey: apiKey})
 		if err != nil {
+			return err
+		}
+		warmup, ok := provider.(departures.Warmup)
+		if !ok {
+			return fmt.Errorf("provider %q does not support warmup", provider.Name())
+		}
+		if err := warmup.Warmup(cmd.Context()); err != nil {
 			return err
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "Station referential cached\n")
-
-		err = departures.InitLines(cmd.Context())
-		if err != nil {
-			return err
-		}
 		fmt.Fprintf(cmd.OutOrStdout(), "Line referential cached\n")
 
 		return nil

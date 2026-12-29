@@ -26,15 +26,6 @@ func Fetch(ctx context.Context, p Provider, stationName string) (Board, error) {
 	return Board{Station: station, Departures: departures}, nil
 }
 
-// New initializes the in-package provider and fetches the station matching name.
-func New(name string, ctx context.Context) (Board, error) {
-	warm := &adapter{}
-	if err := warm.Warmup(ctx); err != nil {
-		return Board{}, err
-	}
-	return Fetch(ctx, warm, name)
-}
-
 // String formats all departures for the station grouped by line. Station lines
 // are printed first in station order, then lines present only in Departures in
 // first-appearance order. Including the latter preserves departures for line

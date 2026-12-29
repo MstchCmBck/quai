@@ -152,10 +152,8 @@ func TestDeparturesRunEWithCachedReferentials(t *testing.T) {
 	writeDeparturesCacheForTest(t, cacheHome, "stations.json", `[
 	{"id":"area-1","name":"Central","type":"stop_area","town":"Paris","stops":["stop-1"],"lines":[]}
 ]`)
-	// A non-empty line cache prevents InitLines from fetching. The station has
-	// no lines, so getAllDepartures also avoids the real-time HTTP request.
-	// TODO(coverage): This test cannot detect lost departures/requests;
-	// Departures.String and getRequest remain uncovered.
+	// A non-empty line cache prevents Warmup from fetching. The station has
+	// no lines, so Departures also avoids the real-time HTTP request.
 	writeDeparturesCacheForTest(t, cacheHome, "lines.json", `[
 	{"id_line":"line-1","name_line":"Line 1","networkname":"IDF","transportmode":"metro"}
 ]`)
@@ -174,9 +172,6 @@ func TestDeparturesRunEWithCachedReferentials(t *testing.T) {
 }
 
 func isolateDeparturesCommandState(t *testing.T) {
-	// NOTE: departures.New can mutate the departures package's station and line
-	// databases. This helper cannot restore those unexported globals, so tests
-	// that depend on their initial state can be order-dependent.
 	t.Helper()
 	oldStation, oldLine, oldDirection := station, line, direction
 	changed := make(map[string]bool)

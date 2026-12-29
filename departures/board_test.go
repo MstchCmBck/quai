@@ -1,6 +1,7 @@
 package departures
 
 import (
+	"context"
 	"reflect"
 	"testing"
 	"time"
@@ -87,6 +88,45 @@ func TestBoardString(t *testing.T) {
 				t.Errorf("Board.Station.Lines = %#v after String(), want unchanged %#v", board.Station.Lines, originalLines)
 			}
 		})
+	}
+}
+
+type boardTestProvider struct {
+	station    Station
+	departures []Departure
+}
+
+func (*boardTestProvider) Name() string { return "fake" }
+
+func (p *boardTestProvider) FindStation(context.Context, string) (Station, error) {
+	return p.station, nil
+}
+
+func (p *boardTestProvider) Departures(context.Context, Station) ([]Departure, error) {
+	return p.departures, nil
+}
+
+func TestFetchCharacterizationGoldenBoard(t *testing.T) {
+	lineOne := Line{ID: "line-1", Name: "IDF Line 1", Mode: "metro"}
+	lineTwo := Line{ID: "line-2", Name: "IDF Line 2", Mode: "bus"}
+	provider := &boardTestProvider{
+		station: Station{Name: "Central", Lines: []Line{lineOne, lineTwo}},
+		departures: []Departure{
+			boardTestDeparture(lineOne, "Melun", 15),
+		},
+	}
+
+	got, err := Fetch(context.Background(), provider, "Central")
+	if err != nil {
+		t.Fatalf("Fetch() error = %v", err)
+	}
+	want := "Next departures from station Central:\n" +
+		"\nLine:IDF Line 1:\n" +
+		"  To: Melun - On Platform: 4 - Train length: MI09 - Aimed Arrival Time: 09:15:00 - Aimed Departure Time: 09:16:00 - Expected Arrival Time: 09:17:00 - Expected Departure Time: 09:18:00 - Status: On Time\n" +
+		"\nLine:IDF Line 2:\n" +
+		"  No departures\n"
+	if got.String() != want {
+		t.Errorf("Fetch().String() =\n%q\nwant:\n%q", got.String(), want)
 	}
 }
 

@@ -1,17 +1,15 @@
-package departures
+package idfm
 
 import (
 	"context"
 	"net/url"
-	"strings"
 
 	"github.com/MstchCmBck/quai/cache"
+	"github.com/MstchCmBck/quai/departures"
 )
 
-var lineDatabase []lineJson
-
-// lineJson is a line record in the IDFM referential.
-type lineJson struct {
+// lineJSON is a line record in the IDFM referential.
+type lineJSON struct {
 	ID            string `json:"id_line"`
 	Name          string `json:"name_line"`
 	ShortName     string `json:"shortname_line"`
@@ -22,23 +20,20 @@ type lineJson struct {
 	Status        string `json:"status"`
 }
 
-func InitLines(ctx context.Context) error {
-	dir, err := cacheDir(idfmProviderName)
-	if err != nil {
-		return err
-	}
-	c := cache.New[lineJson](dir)
+func (p *provider) warmupLines(ctx context.Context) error {
+	c := cache.New[lineJSON](p.dir)
 
-	lineDatabase, err = c.Load("lines")
+	var err error
+	p.lines, err = c.Load("lines")
 	if err != nil {
 		return err
 	}
 
-	if len(lineDatabase) != 0 {
+	if len(p.lines) != 0 {
 		return nil
 	}
 
-	if len(lineDatabase) == 0 {
+	if len(p.lines) == 0 {
 		requesturl, err := url.JoinPath(
 			"https://data.iledefrance-mobilites.fr/api/explore/v2.1/",
 			"catalog/datasets",
@@ -46,12 +41,12 @@ func InitLines(ctx context.Context) error {
 			"exports",
 			"json")
 
-		lineDatabase, err = fetchDataset[lineJson](ctx, requesturl)
+		p.lines, err = fetchDataset[lineJSON](ctx, p.client, requesturl)
 		if err != nil {
 			return err
 		}
 
-		err = c.Save(lineDatabase, "lines")
+		err = c.Save(p.lines, "lines")
 		if err != nil {
 			return err
 		}
@@ -61,34 +56,19 @@ func InitLines(ctx context.Context) error {
 }
 
 // Return the line that match the given name.
-func findLine(id string) (Line, bool) {
-	for _, l := range lineDatabase {
+func (p *provider) findLine(id string) (departures.Line, bool) {
+	for _, l := range p.lines {
 		if l.ID == id {
-			return Line{
+			return departures.Line{
 				ID:   id,
 				Name: l.resolveName(),
 				Mode: l.TransportMode,
 			}, true
 		}
 	}
-	return Line{}, false
+	return departures.Line{}, false
 }
 
-const (
-	stifPrefix = "STIF:Line::"
-	stifSufix  = ":"
-)
-
-func unwrapLineRef(ref string) string {
-	trimed := strings.TrimPrefix(ref, stifPrefix)
-	trimed = strings.TrimSuffix(trimed, stifSufix)
-	return trimed
-}
-
-func wrapLineRef(ref string) string {
-	return stifPrefix + ref + stifSufix
-}
-
-func (l lineJson) resolveName() string {
+func (l lineJSON) resolveName() string {
 	return l.Network + " " + l.Name
 }
