@@ -35,8 +35,11 @@ func New(name string, ctx context.Context) (Board, error) {
 	return Fetch(ctx, warm, name)
 }
 
-// String formats all departures for the station grouped under each of its lines,
-// preserving the order of lines defined on the station.
+// String formats all departures for the station grouped by line. Station lines
+// are printed first in station order, then lines present only in Departures in
+// first-appearance order. Including the latter preserves departures for line
+// refs that station resolution dropped because they were absent from the line
+// database.
 func (b Board) String() string {
 	var output strings.Builder
 	output.WriteString("Next departures from station ")
@@ -50,7 +53,21 @@ func (b Board) String() string {
 		byLine[departure.Line.ID] = append(byLine[departure.Line.ID], departure)
 	}
 
+	lines := make([]Line, 0, len(b.Station.Lines)+len(b.Departures))
+	seen := make(map[string]struct{}, len(b.Station.Lines))
 	for _, line := range b.Station.Lines {
+		seen[line.ID] = struct{}{}
+		lines = append(lines, line)
+	}
+	for _, departure := range b.Departures {
+		if _, ok := seen[departure.Line.ID]; ok {
+			continue
+		}
+		seen[departure.Line.ID] = struct{}{}
+		lines = append(lines, departure.Line)
+	}
+
+	for _, line := range lines {
 		output.WriteString("\nLine:")
 		output.WriteString(line.Name)
 		output.WriteString(":\n")
