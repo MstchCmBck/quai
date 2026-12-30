@@ -74,15 +74,16 @@ type Departure struct {
 func (d Departure) String() string {
 	var b strings.Builder
 
+	b.WriteString(formatTime(d.ExpectedArrivalTime))
 	switch d.Status {
 	case OnTime, UnknownStatus:
-		b.WriteString(formatTime(d.ExpectedArrivalTime))
 		b.WriteString(" ✅")
 	case Delayed:
-		b.WriteString(formatTime(d.ExpectedArrivalTime))
+		b.WriteString(" (")
 		delay := d.ExpectedArrivalTime.Sub(d.AimedArrivalTime)
 		b.WriteString(formatDuration(delay))
 		b.WriteString(" 🕙")
+		b.WriteString(") ")
 	case Canceled:
 		b.WriteString("Canceled ❌")
 	}
@@ -116,11 +117,10 @@ func formatDuration(d time.Duration) string {
 		d = -d
 	}
 	totalSec := int(d.Seconds())
-	h := totalSec / 3600
 	m := (totalSec % 3600) / 60
 	s := totalSec % 60
 	if neg {
-		return fmt.Sprintf("-%02d:%02d:%02d", h, m, s)
+		return fmt.Sprintf("-%02d:%02d", m, s)
 	}
-	return fmt.Sprintf("%02d:%02d:%02d", h, m, s)
+	return fmt.Sprintf("%02d:%02d", m, s)
 }
