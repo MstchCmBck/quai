@@ -189,7 +189,7 @@ func TestDeparturesRunEWithCachedReferentials(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunE() error = %v", err)
 	}
-	want := "Next departures from station Central:\n"
+	want := "Next departures from station Central:\n\nNo departures\n"
 	if stdout != want {
 		t.Errorf("RunE() stdout = %q, want %q", stdout, want)
 	}
@@ -250,11 +250,9 @@ func TestDeparturesRunEWithKeylessProvider(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunE() error = %v", err)
 	}
-	if !strings.Contains(stdout, "Next departures from station Central:\n") {
-		t.Errorf("RunE() stdout = %q, want board header", stdout)
-	}
-	if !strings.Contains(stdout, "To: Test Destination") {
-		t.Errorf("RunE() stdout = %q, want fixed departure", stdout)
+	want := "Next departures from station Central:\n\nLine :\n  🏫 Test Destination ➡️\n    --:--:-- ✅ - 🚇\n"
+	if stdout != want {
+		t.Errorf("RunE() stdout = %q, want %q", stdout, want)
 	}
 	if stderr != "" {
 		t.Errorf("RunE() stderr = %q, want empty", stderr)
@@ -317,7 +315,7 @@ func TestDeparturesRunESelectsProvider(t *testing.T) {
 			if err != nil {
 				t.Fatalf("RunE() error = %v", err)
 			}
-			want := "Next departures from station Central:\n"
+			want := "Next departures from station Central:\n\nNo departures\n"
 			if stdout != want {
 				t.Errorf("RunE() stdout = %q, want %q", stdout, want)
 			}

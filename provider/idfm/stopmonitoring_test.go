@@ -36,9 +36,126 @@ func TestStopMonitoringUnknownLineRefFallback(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("len(stopMonitoring()) = %d, want 1", len(got))
 	}
-	want := departures.Line{ID: "missing", Name: "unknown", Mode: "unknown"}
+	want := departures.Line{ID: "missing", Name: "unknown", VehicleType: departures.UnknownVehicleType}
 	if got[0].Line != want {
 		t.Errorf("departure line = %#v, want unknown fallback %#v", got[0].Line, want)
+	}
+}
+
+func TestStopMonitoringCharacterizationStatusFeaturesAndBusTimes(t *testing.T) {
+	expectedArrival := time.Date(2026, time.March, 4, 9, 2, 0, 0, time.UTC)
+	expectedDeparture := time.Date(2026, time.March, 4, 9, 3, 0, 0, time.UTC)
+	tests := []struct {
+		name                string
+		lineRef             string
+		feature             string
+		arrivalStatus       string
+		wantVehicleType     departures.VehicleType
+		wantStatus          departures.DepartureStatus
+		wantExpectedArrival time.Time
+	}{
+		{
+			name:                "on time status",
+			lineRef:             "STIF:Line::line-1:",
+			feature:             "MI09",
+			arrivalStatus:       "onTime",
+			wantVehicleType:     departures.Metro,
+			wantStatus:          departures.OnTime,
+			wantExpectedArrival: expectedArrival,
+		},
+		{
+			name:                "delayed status",
+			lineRef:             "STIF:Line::line-1:",
+			feature:             "MI09",
+			arrivalStatus:       "delayed",
+			wantVehicleType:     departures.Metro,
+			wantStatus:          departures.Delayed,
+			wantExpectedArrival: expectedArrival,
+		},
+		{
+			name:                "canceled status",
+			lineRef:             "STIF:Line::line-1:",
+			feature:             "MI09",
+			arrivalStatus:       "canceled",
+			wantVehicleType:     departures.Metro,
+			wantStatus:          departures.Canceled,
+			wantExpectedArrival: expectedArrival,
+		},
+		{
+			name:                "unrecognized status",
+			lineRef:             "STIF:Line::line-1:",
+			feature:             "MI09",
+			arrivalStatus:       "unexpected",
+			wantVehicleType:     departures.Metro,
+			wantStatus:          departures.UnknownStatus,
+			wantExpectedArrival: expectedArrival,
+		},
+		{
+			name:                "long train feature overrides vehicle type",
+			lineRef:             "STIF:Line::line-train:",
+			feature:             "longTrain",
+			arrivalStatus:       "onTime",
+			wantVehicleType:     departures.LongTrain,
+			wantStatus:          departures.OnTime,
+			wantExpectedArrival: expectedArrival,
+		},
+		{
+			name:                "short train feature overrides vehicle type",
+			lineRef:             "STIF:Line::line-train:",
+			feature:             "shortTrain",
+			arrivalStatus:       "onTime",
+			wantVehicleType:     departures.ShortTrain,
+			wantStatus:          departures.OnTime,
+			wantExpectedArrival: expectedArrival,
+		},
+		// Characterization: a bus expected arrival is overwritten with the
+		// expected departure even when the response contains distinct values.
+		{
+			name:                "bus uses expected departure as expected arrival",
+			lineRef:             "STIF:Line::line-2:",
+			feature:             "MI09",
+			arrivalStatus:       "onTime",
+			wantVehicleType:     departures.Bus,
+			wantStatus:          departures.OnTime,
+			wantExpectedArrival: expectedDeparture,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := newCharacterizationProvider(t)
+			p.lines = append(characterizationLineRecords(), lineJSON{
+				ID: "line-train", Name: "A", Network: "IDF", TransportMode: "train",
+			})
+			body := strings.NewReplacer(
+				"STIF:Line::line-1:", tt.lineRef,
+				`"VehicleFeatureRef": "MI09"`, `"VehicleFeatureRef": "`+tt.feature+`"`,
+				`"ArrivalStatus": "OnTime"`, `"ArrivalStatus": "`+tt.arrivalStatus+`"`,
+			).Replace(characterizationPrimStopMonitoringBody)
+			swapHTTPClientForTest(p, characterizationRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+				return characterizationHTTPResponse(http.StatusOK, body), nil
+			}))
+
+			got, err := p.stopMonitoring(context.Background(), "STIF:StopArea:SP:42587:")
+			if err != nil {
+				t.Fatalf("stopMonitoring() error = %v", err)
+			}
+			if len(got) != 1 {
+				t.Fatalf("len(stopMonitoring()) = %d, want 1", len(got))
+			}
+			if got[0].Line.VehicleType != tt.wantVehicleType {
+				t.Errorf("vehicle type = %v, want %v", got[0].Line.VehicleType, tt.wantVehicleType)
+			}
+			if got[0].Status != tt.wantStatus {
+				t.Errorf("status = %v, want %v", got[0].Status, tt.wantStatus)
+			}
+			if !got[0].ExpectedArrivalTime.Equal(tt.wantExpectedArrival) {
+				t.Errorf("expected arrival = %v, want %v", got[0].ExpectedArrivalTime, tt.wantExpectedArrival)
+			}
+			if !got[0].ExpectedDepartureTime.Equal(expectedDeparture) {
+				t.Errorf("expected departure = %v, want %v", got[0].ExpectedDepartureTime, expectedDeparture)
+			}
+		})
 	}
 }
 
