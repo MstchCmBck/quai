@@ -25,5 +25,10 @@ func resolveProviderName(cmd *cobra.Command, cfg *config.Config) string {
 }
 
 func addProviderFlag(cmd *cobra.Command) {
-	cmd.Flags().StringVarP(&providerName, "provider", "p", "", `transit data provider (default "idfm")`)
+	cmd.Flags().StringVarP(
+		&providerName,
+		"provider",
+		"p",
+		"",
+		`transit data provider (default "idfm")`)
 }
