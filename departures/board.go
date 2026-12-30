@@ -37,25 +37,31 @@ func (b Board) String() string {
 	output.WriteString(b.Station.String())
 	output.WriteString(":\n")
 
-	// Index departures by line ID in a single pass
-	// so we don't rescan b.Departures per line.
-	byLine := make(map[string][]Departure, len(b.Station.Lines))
-	for _, departure := range b.Departures {
-		byLine[departure.Line.ID] = append(byLine[departure.Line.ID], departure)
+	if len(b.Departures) == 0 {
+		output.WriteString("\nNo departures\n")
+		return output.String()
 	}
 
-	lines := make([]Line, 0, len(b.Station.Lines)+len(b.Departures))
-	seen := make(map[string]struct{}, len(b.Station.Lines))
-	for _, line := range b.Station.Lines {
-		seen[line.ID] = struct{}{}
-		lines = append(lines, line)
-	}
+	// Track unique lines in first-seen order and group departures by
+	// line ID -> destination -> slice of departures.
+	lines := make([]Line, 0)
+	seenLines := make(map[string]bool)
+	byLine := make(map[string]map[string][]Departure)
+	destOrder := make(map[string][]string)
+
 	for _, departure := range b.Departures {
-		if _, ok := seen[departure.Line.ID]; ok {
-			continue
+		lineID := departure.Line.ID
+		if !seenLines[lineID] {
+			seenLines[lineID] = true
+			lines = append(lines, departure.Line)
+			byLine[lineID] = make(map[string][]Departure)
 		}
-		seen[departure.Line.ID] = struct{}{}
-		lines = append(lines, departure.Line)
+
+		dest := departure.Destination
+		if _, exists := byLine[lineID][dest]; !exists {
+			destOrder[lineID] = append(destOrder[lineID], dest)
+		}
+		byLine[lineID][dest] = append(byLine[lineID][dest], departure)
 	}
 
 	for _, line := range lines {
@@ -63,17 +69,16 @@ func (b Board) String() string {
 		output.WriteString(line.Name)
 		output.WriteString(":\n")
 
-		departures := byLine[line.ID]
-		if len(departures) == 0 {
-			output.WriteString("  No departures\n")
-			continue
-		}
+		for _, dest := range destOrder[line.ID] {
+			output.WriteString("  To ")
+			output.WriteString(dest)
+			output.WriteString(" ➡️:\n")
 
-		// Indent each departure under its line and terminate with a newline.
-		for _, departure := range departures {
-			output.WriteString("  ")
-			output.WriteString(departure.String())
-			output.WriteString("\n")
+			for _, departure := range byLine[line.ID][dest] {
+				output.WriteString("    ")
+				output.WriteString(departure.String())
+				output.WriteString("\n")
+			}
 		}
 	}
 

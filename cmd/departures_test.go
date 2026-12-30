@@ -231,12 +231,8 @@ func TestDeparturesRunEWithKeylessProvider(t *testing.T) {
 	fixedStation := departures.Station{
 		ID:   "central",
 		Name: "Central",
-		Lines: []departures.Line{
-			{ID: "line-1", Name: "Test Line", Mode: "metro"},
-		},
 	}
 	fixedDepartures := []departures.Departure{{
-		Line:        fixedStation.Lines[0],
 		Destination: "Test Destination",
 	}}
 	departures.Register(name, func(s departures.Settings) (departures.Provider, error) {

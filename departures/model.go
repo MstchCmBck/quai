@@ -20,10 +20,9 @@ func (l Line) String() string {
 // Station is a place where departures are monitored. ID is opaque and
 // provider-native.
 type Station struct {
-	ID    string
-	Name  string
-	Town  string
-	Lines []Line
+	ID   string
+	Name string
+	Town string
 }
 
 func (s Station) String() string {
@@ -42,10 +41,6 @@ type Departure struct {
 // scheduled/expected times, and status as a single line.
 func (d Departure) String() string {
 	var b strings.Builder
-
-	b.WriteString("To: ")
-	b.WriteString(d.Destination)
-	b.WriteString(" - ")
 
 	b.WriteString("On Platform: ")
 	b.WriteString(d.Platform)

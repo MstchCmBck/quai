@@ -172,8 +172,7 @@ func TestDeparturesRejectsMissingAPIKeyBeforeRequests(t *testing.T) {
 	}))
 
 	got, err := p.Departures(context.Background(), departures.Station{
-		ID:    "42587",
-		Lines: []departures.Line{{ID: "line-1"}},
+		ID: "42587",
 	})
 	if !errors.Is(err, departures.ErrMissingAPIKey) {
 		t.Errorf("Departures() error = %v, want ErrMissingAPIKey", err)

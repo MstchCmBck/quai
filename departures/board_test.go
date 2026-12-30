@@ -2,7 +2,6 @@ package departures
 
 import (
 	"context"
-	"reflect"
 	"testing"
 	"time"
 )
@@ -71,21 +70,13 @@ func TestBoardString(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			board := Board{
-				Station:    Station{Name: "Central", Lines: tt.stationLines},
+				Station:    Station{Name: "Central"},
 				Departures: tt.departures,
 			}
-			originalLines := append([]Line(nil), board.Station.Lines...)
-			originalLen := len(board.Station.Lines)
 
 			got := board.String()
 			if got != tt.want {
 				t.Errorf("Board.String() =\n%q\nwant:\n%q", got, tt.want)
-			}
-			if len(board.Station.Lines) != originalLen {
-				t.Errorf("len(Board.Station.Lines) = %d after String(), want %d", len(board.Station.Lines), originalLen)
-			}
-			if !reflect.DeepEqual(board.Station.Lines, originalLines) {
-				t.Errorf("Board.Station.Lines = %#v after String(), want unchanged %#v", board.Station.Lines, originalLines)
 			}
 		})
 	}
@@ -108,9 +99,8 @@ func (p *boardTestProvider) Departures(context.Context, Station) ([]Departure, e
 
 func TestFetchCharacterizationGoldenBoard(t *testing.T) {
 	lineOne := Line{ID: "line-1", Name: "IDF Line 1", Mode: "metro"}
-	lineTwo := Line{ID: "line-2", Name: "IDF Line 2", Mode: "bus"}
 	provider := &boardTestProvider{
-		station: Station{Name: "Central", Lines: []Line{lineOne, lineTwo}},
+		station: Station{Name: "Central"},
 		departures: []Departure{
 			boardTestDeparture(lineOne, "Melun", 15),
 		},
