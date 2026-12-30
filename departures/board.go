@@ -2,6 +2,7 @@ package departures
 
 import (
 	"context"
+	"slices"
 	"strings"
 )
 
@@ -62,6 +63,17 @@ func (b Board) String() string {
 			destOrder[lineID] = append(destOrder[lineID], dest)
 		}
 		byLine[lineID][dest] = append(byLine[lineID][dest], departure)
+	}
+
+	// Sort each destination's departures by expected arrival time.
+	for _, line := range lines {
+		for _, dest := range destOrder[line.ID] {
+			slices.SortFunc(byLine[line.ID][dest], func(a, b Departure) int {
+				atime := a.ExpectedArrivalTime
+				btime := b.ExpectedArrivalTime
+				return atime.Compare(btime)
+			})
+		}
 	}
 
 	for _, line := range lines {
