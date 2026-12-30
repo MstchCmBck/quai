@@ -71,11 +71,19 @@ func formatDuration(d time.Duration) string {
 	if neg {
 		d = -d
 	}
+
 	totalSec := int(d.Seconds())
+	h := totalSec / 3600
 	m := (totalSec % 3600) / 60
 	s := totalSec % 60
+
+	prefix := ""
 	if neg {
-		return fmt.Sprintf("-%02d:%02d", m, s)
+		prefix = "-"
 	}
-	return fmt.Sprintf("%02d:%02d", m, s)
+
+	if h == 0 {
+		return fmt.Sprintf("%s%02d:%02d", prefix, m, s)
+	}
+	return fmt.Sprintf("%s%02d:%02d:%02d", prefix, h, m, s)
 }
