@@ -1,6 +1,7 @@
 package departures
 
 import (
+	"fmt"
 	"strings"
 	"time"
 )
@@ -29,12 +30,22 @@ func (s Station) String() string {
 	return s.Name
 }
 
+type Status int
+
+const (
+	OnTime Status = iota
+	Delayed
+	Canceled
+	Unknown
+)
+
 // Departure is one scheduled/expected vehicle call at a station.
 type Departure struct {
-	Line                                          Line
-	Destination, Platform, Status, VehicleFeature string
-	AimedArrivalTime, AimedDepartureTime          time.Time
-	ExpectedArrivalTime, ExpectedDepartureTime    time.Time
+	Line                                       Line
+	Status                                     Status
+	Destination, Platform, VehicleFeature      string
+	AimedArrivalTime, AimedDepartureTime       time.Time
+	ExpectedArrivalTime, ExpectedDepartureTime time.Time
 }
 
 // Formats a single departure's destination, platform, rolling-stock info,
@@ -42,6 +53,20 @@ type Departure struct {
 func (d Departure) String() string {
 	var b strings.Builder
 
+	switch d.Status {
+	case OnTime, Unknown:
+		b.WriteString(formatTime(d.ExpectedArrivalTime))
+		b.WriteString(" ✅")
+		b.WriteString(formatTime(d.ExpectedDepartureTime))
+		b.WriteString(" ✅")
+	case Delayed:
+		b.WriteString(formatTime(d.ExpectedArrivalTime))
+		delay := d.ExpectedArrivalTime.Sub(d.AimedArrivalTime)
+		b.WriteString(formatDuration(delay))
+		b.WriteString(" 🕙")
+	case Canceled:
+		b.WriteString("Canceled ❌")
+	}
 	b.WriteString("On Platform: ")
 	b.WriteString(d.Platform)
 	b.WriteString(" - ")
@@ -50,21 +75,7 @@ func (d Departure) String() string {
 	b.WriteString(d.VehicleFeature)
 	b.WriteString(" - ")
 
-	b.WriteString("Aimed Arrival Time: ")
-	b.WriteString(resolveTime(d.AimedArrivalTime))
-	b.WriteString(" - ")
 
-	b.WriteString("Aimed Departure Time: ")
-	b.WriteString(resolveTime(d.AimedDepartureTime))
-	b.WriteString(" - ")
-
-	b.WriteString("Expected Arrival Time: ")
-	b.WriteString(resolveTime(d.ExpectedArrivalTime))
-	b.WriteString(" - ")
-
-	b.WriteString("Expected Departure Time: ")
-	b.WriteString(resolveTime(d.ExpectedDepartureTime))
-	b.WriteString(" - ")
 
 	b.WriteString("Status: ")
 	b.WriteString(d.Status)
@@ -73,9 +84,25 @@ func (d Departure) String() string {
 }
 
 // Formats a timestamp in local time as HH:MM:SS, or a placeholder when absent.
-func resolveTime(t time.Time) string {
+func formatTime(t time.Time) string {
 	if t.IsZero() {
 		return "--:--:--"
 	}
 	return t.Local().Format(time.TimeOnly)
+}
+
+// Formats a timestamp in local time as HH:MM:SS, or a placeholder when absent.
+func formatDuration(d time.Duration) string {
+	neg := d < 0
+	if neg {
+		d = -d
+	}
+	totalSec := int(d.Seconds())
+	h := totalSec / 3600
+	m := (totalSec % 3600) / 60
+	s := totalSec % 60
+	if neg {
+		return fmt.Sprintf("-%02d:%02d:%02d", h, m, s)
+	}
+	return fmt.Sprintf("%02d:%02d:%02d", h, m, s)
 }

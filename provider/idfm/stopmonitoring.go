@@ -173,9 +173,13 @@ func (p *provider) stopMonitoring(ctx context.Context, stopAreaRef string) ([]de
 
 		var vehicleFeatureName string
 		if len(v.MonitoredVehicleJourney.VehicleFeatureRef) > 0 {
-			vehicleFeatureName = v.MonitoredVehicleJourney.VehicleFeatureRef[0]
-		} else {
-			vehicleFeatureName = "none"
+			feature := v.MonitoredVehicleJourney.VehicleFeatureRef[0]
+			switch feature {
+			case "longTrain":
+				vehicleFeatureName = "🚂🚃🚃🚃"
+			case "shortTrain":
+				vehicleFeatureName = "🚂🚃"
+			}
 		}
 
 		lineRef := v.MonitoredVehicleJourney.LineRef.Value
@@ -188,11 +192,23 @@ func (p *provider) stopMonitoring(ctx context.Context, stopAreaRef string) ([]de
 			}
 		}
 
+		var status departures.Status
+		switch v.MonitoredVehicleJourney.MonitoredCall.ArrivalStatus {
+		case "onTime":
+			status = departures.OnTime
+		case "delayed":
+			status = departures.Delayed
+		case "canceled":
+			status = departures.Canceled
+		default:
+			status = departures.Unknown
+		}
+
 		d := departures.Departure{
 			Line:                  line,
 			Destination:           destinationName,
 			Platform:              v.MonitoredVehicleJourney.MonitoredCall.ArrivalPlatformName.Value,
-			Status:                v.MonitoredVehicleJourney.MonitoredCall.ArrivalStatus,
+			Status:                status,
 			VehicleFeature:        vehicleFeatureName,
 			AimedArrivalTime:      aimedArrivalTime,
 			AimedDepartureTime:    aimedDepartureTime,
