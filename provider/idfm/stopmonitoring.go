@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/MstchCmBck/quai/departures"
@@ -89,6 +90,12 @@ type reference struct {
 	Value string `json:"value"`
 }
 
+// normalizeArrivalStatus folds the casing and spacing differences of the PRIM
+// ArrivalStatus values ("onTime", "OnTime", "On Time") into one comparable key.
+func normalizeArrivalStatus(s string) string {
+	return strings.ToLower(strings.ReplaceAll(strings.TrimSpace(s), " ", ""))
+}
+
 // stopMonitoring retrieves the []Departure from a GET REST request.
 func (p *provider) stopMonitoring(ctx context.Context, stopAreaRef string) ([]departures.Departure, error) {
 	endpoint, err := url.JoinPath(
@@ -140,6 +147,26 @@ func (p *provider) stopMonitoring(ctx context.Context, stopAreaRef string) ([]de
 
 	var departs []departures.Departure
 	for _, v := range visits {
+		lineRef := v.MonitoredVehicleJourney.LineRef.Value
+		line, isFound := p.findLine(lineRef)
+		if !isFound {
+			line = departures.Line{
+				ID:          unwrapLineRef(lineRef),
+				Name:        "unknown",
+				VehicleType: departures.UnknownVehicleType,
+			}
+		}
+
+		if len(v.MonitoredVehicleJourney.VehicleFeatureRef) > 0 {
+			feature := v.MonitoredVehicleJourney.VehicleFeatureRef[0]
+			switch feature {
+			case "longTrain":
+				line.VehicleType = departures.LongTrain
+			case "shortTrain":
+				line.VehicleType = departures.ShortTrain
+			}
+		}
+
 		aimedArrivalTime, err := parseTime(
 			v.MonitoredVehicleJourney.MonitoredCall.AimedArrivalTime)
 		if err != nil {
@@ -171,29 +198,28 @@ func (p *provider) stopMonitoring(ctx context.Context, stopAreaRef string) ([]de
 			destinationName = "unknown"
 		}
 
-		var vehicleFeatureName string
-		if len(v.MonitoredVehicleJourney.VehicleFeatureRef) > 0 {
-			vehicleFeatureName = v.MonitoredVehicleJourney.VehicleFeatureRef[0]
-		} else {
-			vehicleFeatureName = "none"
+		// For BUS, IDFM PRIM doesn't provide the expected arrival time
+		if line.VehicleType == departures.Bus {
+			expectedArrivalTime = expectedDepartureTime
 		}
 
-		lineRef := v.MonitoredVehicleJourney.LineRef.Value
-		line, isFound := p.findLine(lineRef)
-		if !isFound {
-			line = departures.Line{
-				ID:   unwrapLineRef(lineRef),
-				Name: "unknown",
-				Mode: "unknown",
-			}
+		var status departures.DepartureStatus
+		switch normalizeArrivalStatus(v.MonitoredVehicleJourney.MonitoredCall.ArrivalStatus) {
+		case "ontime":
+			status = departures.OnTime
+		case "delayed":
+			status = departures.Delayed
+		case "canceled":
+			status = departures.Canceled
+		default:
+			status = departures.UnknownStatus
 		}
 
 		d := departures.Departure{
 			Line:                  line,
 			Destination:           destinationName,
 			Platform:              v.MonitoredVehicleJourney.MonitoredCall.ArrivalPlatformName.Value,
-			Status:                v.MonitoredVehicleJourney.MonitoredCall.ArrivalStatus,
-			VehicleFeature:        vehicleFeatureName,
+			Status:                status,
 			AimedArrivalTime:      aimedArrivalTime,
 			AimedDepartureTime:    aimedDepartureTime,
 			ExpectedArrivalTime:   expectedArrivalTime,

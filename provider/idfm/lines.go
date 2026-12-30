@@ -3,6 +3,7 @@ package idfm
 import (
 	"context"
 	"net/url"
+	"strings"
 
 	"github.com/MstchCmBck/quai/cache"
 	"github.com/MstchCmBck/quai/departures"
@@ -59,11 +60,25 @@ func (p *provider) warmupLines(ctx context.Context) error {
 func (p *provider) findLine(ref string) (departures.Line, bool) {
 	ref = unwrapLineRef(ref)
 	for _, l := range p.lines {
+		var vtype departures.VehicleType
+		switch l.TransportMode {
+		case "tram":
+			vtype = departures.Tram
+		case "rail":
+			vtype = departures.Train
+		case "bus":
+			vtype = departures.Bus
+		case "metro":
+			vtype = departures.Metro
+		default:
+			vtype = departures.UnknownVehicleType
+		}
+
 		if l.ID == ref {
 			return departures.Line{
-				ID:   ref,
-				Name: l.resolveName(),
-				Mode: l.TransportMode,
+				ID:          ref,
+				Name:        l.resolveName(),
+				VehicleType: vtype,
 			}, true
 		}
 	}
@@ -71,5 +86,150 @@ func (p *provider) findLine(ref string) (departures.Line, bool) {
 }
 
 func (l lineJSON) resolveName() string {
-	return l.Network + " " + l.Name
+	switch l.TransportMode {
+	case "rail":
+		return pretifyTrain(l.Name)
+	case "bus":
+		return pretifyBus(l.Name)
+	case "metro":
+		return pretifyMetro(l.Name)
+	case "tram":
+		return pretifyTram(l.Name)
+	default:
+		return l.Network + " " + l.Name
+	}
+}
+
+func pretifyTrain(name string) string {
+	b := strings.Builder{}
+
+	b.WriteString("🚆RER/Transilien ")
+
+	switch name {
+	case "A":
+		b.WriteString("🔴")
+	case "B":
+		b.WriteString("🔵")
+	case "C":
+		b.WriteString("🟡")
+	case "D":
+		b.WriteString("🟢")
+	case "E":
+		b.WriteString("🟣")
+	case "H":
+		b.WriteString("🟤")
+	case "J":
+		b.WriteString("🟢")
+	case "K":
+		b.WriteString("🟡")
+	case "L":
+		b.WriteString("🟣")
+	case "P":
+		b.WriteString("🟠")
+	case "R":
+		b.WriteString("🌸")
+	case "U":
+		b.WriteString("🔴")
+	case "V":
+		b.WriteString("🟢")
+	}
+
+	b.WriteString(name)
+
+	return b.String()
+}
+
+func pretifyBus(name string) string {
+	b := strings.Builder{}
+
+	b.WriteString("🚍Bus ")
+	b.WriteString(name)
+
+	return b.String()
+}
+
+func pretifyMetro(name string) string {
+	b := strings.Builder{}
+
+	b.WriteString("🚇Metro ")
+
+	switch name {
+	case "1":
+		b.WriteString("🟡")
+	case "2":
+		b.WriteString("🔵")
+	case "3":
+		b.WriteString("🟢")
+	case "3bis":
+		b.WriteString("🔵")
+	case "4":
+		b.WriteString("🟣")
+	case "5":
+		b.WriteString("🟠")
+	case "6":
+		b.WriteString("🟢")
+	case "7":
+		b.WriteString("🩷")
+	case "7bis":
+		b.WriteString("🟢")
+	case "8":
+		b.WriteString("🟣")
+	case "9":
+		b.WriteString("🟡")
+	case "10":
+		b.WriteString("🟡")
+	case "11":
+		b.WriteString("🟤")
+	case "12":
+		b.WriteString("🟢")
+	case "13":
+		b.WriteString("🔵")
+	case "14":
+		b.WriteString("🟣")
+	}
+	b.WriteString(name)
+
+	return b.String()
+}
+
+func pretifyTram(name string) string {
+	b := strings.Builder{}
+
+	b.WriteString("🚊Tram ")
+
+	switch name {
+	case "T1":
+		b.WriteString("🔵")
+	case "T2":
+		b.WriteString("🟣")
+	case "T3a":
+		b.WriteString("🟠")
+	case "T3b":
+		b.WriteString("🟢")
+	case "T4":
+		b.WriteString("🟡")
+	case "T5":
+		b.WriteString("🟣")
+	case "T6":
+		b.WriteString("🔴")
+	case "T7":
+		b.WriteString("🟤")
+	case "T8":
+		b.WriteString("🟢")
+	case "T9":
+		b.WriteString("🔵")
+	case "T10":
+		b.WriteString("🟢")
+	case "T11":
+		b.WriteString("🟠")
+	case "T12":
+		b.WriteString("🔴")
+	case "T13":
+		b.WriteString("🟤")
+	case "T14":
+		b.WriteString("🟢")
+	}
+	b.WriteString(name)
+
+	return b.String()
 }

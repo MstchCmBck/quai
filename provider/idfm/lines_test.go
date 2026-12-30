@@ -22,11 +22,37 @@ func TestLineJSONResolveName(t *testing.T) {
 			record: lineJSON{Network: "IDF", Name: "Line 1"},
 			want:   "IDF Line 1",
 		},
+		{
+			name:   "rail uses train colors and ignores network",
+			record: lineJSON{Network: "IDF", Name: "A", TransportMode: "rail"},
+			want:   "🚆RER/Transilien 🔴A",
+		},
+		{
+			name:   "train uses default network and name",
+			record: lineJSON{Network: "IDF", Name: "A", TransportMode: "train"},
+			want:   "IDF A",
+		},
+		{
+			name:   "bus ignores network",
+			record: lineJSON{Network: "IDF", Name: "38", TransportMode: "bus"},
+			want:   "🚍Bus 38",
+		},
+		{
+			name:   "metro uses line color and ignores network",
+			record: lineJSON{Network: "IDF", Name: "1", TransportMode: "metro"},
+			want:   "🚇Metro 🟡1",
+		},
+		{
+			name:   "tram uses line color and ignores network",
+			record: lineJSON{Network: "IDF", Name: "T3a", TransportMode: "tram"},
+			want:   "🚊Tram 🟠T3a",
+		},
 		// Characterization tests of current implementation behavior, not desired
-		// behavior: resolveName in provider/idfm/lines.go concatenates Network and
-		// Name unconditionally. Missing referential fields therefore yield a
-		// stray space. Revise these cases together with the implementation when
-		// that behavior is fixed.
+		// behavior: the default branch concatenates Network and Name
+		// unconditionally, so missing referential fields yield a stray space.
+		// Prettified modes ignore Network; "rail" uses pretifyTrain while
+		// "train" takes this default branch. Revise these cases together with
+		// the implementation when that behavior is fixed.
 		{
 			name:   "characterization: missing network",
 			record: lineJSON{Name: "Line 1"},
@@ -80,6 +106,10 @@ func TestFindLine(t *testing.T) {
 		{ID: "line-1", Network: "IDF", Name: "Line 1", TransportMode: "metro"},
 		{ID: "line-1", Network: "Other", Name: "Duplicate", TransportMode: "bus"},
 		{ID: "line-2", Network: "IDF", Name: "Line 2", TransportMode: "bus"},
+		{ID: "line-3", Network: "IDF", Name: "T3a", TransportMode: "tram"},
+		{ID: "line-4", Network: "IDF", Name: "A", TransportMode: "rail"},
+		{ID: "line-5", Network: "IDF", Name: "A", TransportMode: "train"},
+		{ID: "line-6", Network: "IDF", Name: "Ferry", TransportMode: "boat"},
 	}
 	tests := []struct {
 		name      string
@@ -92,21 +122,52 @@ func TestFindLine(t *testing.T) {
 			name:      "bare identifier uses first record",
 			database:  database,
 			id:        "line-1",
-			want:      departures.Line{ID: "line-1", Name: "IDF Line 1", Mode: "metro"},
+			want:      departures.Line{ID: "line-1", Name: "🚇Metro Line 1", VehicleType: departures.Metro},
 			wantFound: true,
 		},
 		{
 			name:      "wrapped STIF identifier",
 			database:  database,
 			id:        "STIF:Line::line-1:",
-			want:      departures.Line{ID: "line-1", Name: "IDF Line 1", Mode: "metro"},
+			want:      departures.Line{ID: "line-1", Name: "🚇Metro Line 1", VehicleType: departures.Metro},
 			wantFound: true,
 		},
 		{
 			name:      "second line",
 			database:  database,
 			id:        "line-2",
-			want:      departures.Line{ID: "line-2", Name: "IDF Line 2", Mode: "bus"},
+			want:      departures.Line{ID: "line-2", Name: "🚍Bus Line 2", VehicleType: departures.Bus},
+			wantFound: true,
+		},
+		{
+			name:      "tram line",
+			database:  database,
+			id:        "line-3",
+			want:      departures.Line{ID: "line-3", Name: "🚊Tram 🟠T3a", VehicleType: departures.Tram},
+			wantFound: true,
+		},
+		// The IDFM referential spells mainline rail as "rail".
+		{
+			name:      "rail line maps to a train",
+			database:  database,
+			id:        "line-4",
+			want:      departures.Line{ID: "line-4", Name: "🚆RER/Transilien 🔴A", VehicleType: departures.Train},
+			wantFound: true,
+		},
+		// Only the dataset's "rail" spelling maps to Train, so the legacy
+		// "train" value keeps the Network + Name label and an unknown type.
+		{
+			name:      "legacy train mode is unmapped",
+			database:  database,
+			id:        "line-5",
+			want:      departures.Line{ID: "line-5", Name: "IDF A", VehicleType: departures.UnknownVehicleType},
+			wantFound: true,
+		},
+		{
+			name:      "unknown mode keeps default name and vehicle type",
+			database:  database,
+			id:        "line-6",
+			want:      departures.Line{ID: "line-6", Name: "IDF Ferry", VehicleType: departures.UnknownVehicleType},
 			wantFound: true,
 		},
 		{

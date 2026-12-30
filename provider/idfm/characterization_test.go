@@ -210,12 +210,14 @@ func TestStopMonitoringCharacterizationWireFormat(t *testing.T) {
 		t.Errorf("Accept header = %q, want application/json", got)
 	}
 
+	// Characterization: metro names are prettified without Network, the
+	// status switch accepts the fixture's mixed-case "OnTime", and MI09 is
+	// ignored because only longTrain/shortTrain alter VehicleType.
 	want := []departures.Departure{{
-		Line:                  departures.Line{ID: "line-1", Name: "IDF Line 1", Mode: "metro"},
+		Line:                  departures.Line{ID: "line-1", Name: "🚇Metro Line 1", VehicleType: departures.Metro},
 		Destination:           "Melun",
 		Platform:              "4",
-		Status:                "OnTime",
-		VehicleFeature:        "MI09",
+		Status:                departures.OnTime,
 		AimedArrivalTime:      time.Date(2026, time.March, 4, 9, 0, 0, 0, time.UTC),
 		AimedDepartureTime:    time.Date(2026, time.March, 4, 9, 1, 0, 0, time.UTC),
 		ExpectedArrivalTime:   time.Date(2026, time.March, 4, 9, 2, 0, 0, time.UTC),
@@ -227,6 +229,8 @@ func TestStopMonitoringCharacterizationWireFormat(t *testing.T) {
 }
 
 func TestStopMonitoringCharacterizationErrorsAndDefaults(t *testing.T) {
+	// VehicleFeatureRef is no longer returned. MI09 and an absent feature both
+	// leave this metro line as Metro; only longTrain/shortTrain change its type.
 	tests := []struct {
 		name            string
 		status          int
@@ -235,7 +239,7 @@ func TestStopMonitoringCharacterizationErrorsAndDefaults(t *testing.T) {
 		exactErr        bool
 		wantCount       int
 		wantDestination string
-		wantFeature     string
+		wantVehicleType departures.VehicleType
 	}{
 		{
 			name:     "non-200 response",
@@ -254,14 +258,14 @@ func TestStopMonitoringCharacterizationErrorsAndDefaults(t *testing.T) {
 			body:            strings.Replace(characterizationPrimStopMonitoringBody, `"DestinationName": {"value": "Melun"},`, "", 1),
 			wantCount:       1,
 			wantDestination: "unknown",
-			wantFeature:     "MI09",
+			wantVehicleType: departures.Metro,
 		},
 		{
 			name:            "missing vehicle feature",
 			body:            strings.Replace(characterizationPrimStopMonitoringBody, `"VehicleFeatureRef": "MI09",`, "", 1),
 			wantCount:       1,
 			wantDestination: "Melun",
-			wantFeature:     "none",
+			wantVehicleType: departures.Metro,
 		},
 	}
 
@@ -301,8 +305,8 @@ func TestStopMonitoringCharacterizationErrorsAndDefaults(t *testing.T) {
 			if got[0].Destination != tt.wantDestination {
 				t.Errorf("destination = %q, want %q", got[0].Destination, tt.wantDestination)
 			}
-			if got[0].VehicleFeature != tt.wantFeature {
-				t.Errorf("vehicleFeature = %q, want %q", got[0].VehicleFeature, tt.wantFeature)
+			if got[0].Line.VehicleType != tt.wantVehicleType {
+				t.Errorf("vehicle type = %v, want %v", got[0].Line.VehicleType, tt.wantVehicleType)
 			}
 		})
 	}
@@ -452,14 +456,7 @@ func TestDeparturesUsesOneStopMonitoringRequestAfterColdCacheWarmup(t *testing.T
 		return characterizationHTTPResponse(http.StatusOK, body), nil
 	}))
 
-	got, err := p.Departures(context.Background(), departures.Station{
-		ID: "area-1",
-		Lines: []departures.Line{
-			{ID: "line-1", Name: "IDF Line 1", Mode: "metro"},
-			{ID: "line-2", Name: "IDF Line 2", Mode: "bus"},
-			{ID: "line-3", Name: "IDF Line 3", Mode: "tram"},
-		},
-	})
+	got, err := p.Departures(context.Background(), departures.Station{ID: "area-1"})
 	if err != nil {
 		t.Fatalf("Departures() error = %v", err)
 	}
@@ -508,7 +505,7 @@ func TestStopMonitoringCharacterizationDeliveryShapes(t *testing.T) {
 				t.Errorf("len(stopMonitoring()) = %d, want %d", len(got), tt.wantCount)
 			}
 			for i, departure := range got {
-				wantLine := departures.Line{Name: "unknown", Mode: "unknown"}
+				wantLine := departures.Line{Name: "unknown", VehicleType: departures.UnknownVehicleType}
 				if departure.Line != wantLine {
 					t.Errorf("departure %d line = %#v, want missing-LineRef fallback %#v", i, departure.Line, wantLine)
 				}
@@ -546,14 +543,15 @@ func TestDeparturesCharacterizationGoldenBoard(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Fetch() error = %v", err)
 	}
+	// The spaced spelling "On Time" also maps to OnTime, while MI09 leaves
+	// the prettified metro line's VehicleType unchanged.
 	want := departures.Board{
 		Station: departures.Station{ID: "42587", Name: "Central", Town: "Paris"},
 		Departures: []departures.Departure{{
-			Line:                  departures.Line{ID: "line-1", Name: "IDF Line 1", Mode: "metro"},
+			Line:                  departures.Line{ID: "line-1", Name: "🚇Metro Line 1", VehicleType: departures.Metro},
 			Destination:           "Melun",
 			Platform:              "4",
-			Status:                "On Time",
-			VehicleFeature:        "MI09",
+			Status:                departures.OnTime,
 			AimedArrivalTime:      aimedArrival,
 			AimedDepartureTime:    aimedDeparture,
 			ExpectedArrivalTime:   expectedArrival,

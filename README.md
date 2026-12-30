@@ -36,15 +36,24 @@ quai departures --station "Gallieni - Jonas"
 
 The API key configured by `quai init` is required. `--station` / `-s` is required and must equal a station name exactly as it appears in the IDFM "Arrêts" dataset: matching is a plain case-sensitive comparison, so case, accents, and punctuation must match, and a full MonitoringRef such as `STIF:StopArea:SP:42587:` does not match. Use `--provider` / `-p` to override the configured provider for this invocation. `--line` / `-l` and `--direction` / `-d` are accepted but currently ignored; they have no effect on the request or the output.
 
-For the bundled IDFM adapter, lines are resolved from each returned visit's `LineRef` using `lines.json`; a visit whose line is absent from the referential is still shown with line name and mode `unknown`.
+For the bundled IDFM adapter, lines are resolved from each returned visit's `LineRef` using `lines.json`; a visit whose line is absent from the referential is still shown, under the line name `unknown` and with no vehicle type.
 
 A single request is sent to `https://prim.iledefrance-mobilites.fr/marketplace/stop-monitoring` with `MonitoringRef=STIF:StopArea:SP:<zdaid>:` and the configured key in the `apikey` header.
 
-The output starts with the header `Next departures from station <name>:`, emitted once. Each line with returned departures appears as `Line:<networkname> <name_line>:`, followed by one indented row per departure; lines without returned departures are omitted:
+The output starts with the header `Next departures from station <name>:`, emitted once. Departures are grouped by line, then by destination: each group prints the destination once and one indented row per departure, and each destination's rows are sorted by expected arrival time. Lines without returned departures are omitted, and a station with no departures prints `No departures`:
 
 ```text
-  To: <destination> - On Platform: <platform> - Train length: <vehicle feature> - Aimed Arrival Time: HH:MM:SS - Aimed Departure Time: HH:MM:SS - Expected Arrival Time: HH:MM:SS - Expected Departure Time: HH:MM:SS - Status: <status>
+Next departures from station Gallieni - Jonas:
+
+Line 🚆RER/Transilien 🔵B:
+  🏫 Aéroport Charles de Gaulle ➡️
+    09:17:00 ✅ - 🚉 4 - 🚆
+    09:25:45 (03:45 🕙) - 🚉 4 - 🚆
+  🏫 Saint-Rémy-lès-Chevreuse ➡️
+    09:30:00 Canceled ❌ - 🚆
 ```
+
+A row is `<expected time> <status> - 🚉 <platform> - <vehicle type>`, with the platform and vehicle segments dropped when they are unknown. The status is `✅` on time, `(<duration> 🕙)` delayed by that duration (`MM:SS`, or `HH:MM:SS` from an hour up), `Canceled ❌` when canceled, and `❔` when the provider status is missing or unrecognised.
 
 Times are rendered in local time. An absent timestamp renders as `--:--:--`; a malformed timestamp is an error. There is no direction filtering.
 

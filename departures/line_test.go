@@ -10,13 +10,13 @@ func TestLineString(t *testing.T) {
 	}{
 		{
 			name:  "populated",
-			value: Line{ID: "line-1", Name: "Line 1", Mode: "metro"},
-			want:  "metro line Line 1",
+			value: Line{ID: "line-1", Name: "Line 1", VehicleType: Metro},
+			want:  "Line 1",
 		},
 		{
 			name:  "zero value",
 			value: Line{},
-			want:  " line ",
+			want:  "",
 		},
 	}
 

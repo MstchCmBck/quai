@@ -2,6 +2,8 @@ package departures
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -26,56 +28,68 @@ func Fetch(ctx context.Context, p Provider, stationName string) (Board, error) {
 	return Board{Station: station, Departures: departures}, nil
 }
 
-// String formats all departures for the station grouped by line. Station lines
-// are printed first in station order, then lines present only in Departures in
-// first-appearance order. Including the latter preserves departures for line
-// refs that station resolution dropped because they were absent from the line
-// database.
+type destDepartures struct {
+	destination string
+	departures  []Departure
+}
+
+type lineDepartures struct {
+	line         Line
+	destinations []*destDepartures
+}
+
+// String formats all departures for the station, grouped by line in
+// first-appearance order and then by destination. Each destination is printed
+// once, followed by its departures sorted by expected arrival time. Lines
+// without returned departures are omitted, so departures for line refs that
+// station resolution dropped are still shown.
 func (b Board) String() string {
-	var output strings.Builder
-	output.WriteString("Next departures from station ")
-	output.WriteString(b.Station.String())
-	output.WriteString(":\n")
+	var out strings.Builder
+	fmt.Fprintf(&out, "Next departures from station %s:\n", b.Station)
 
-	// Index departures by line ID in a single pass
-	// so we don't rescan b.Departures per line.
-	byLine := make(map[string][]Departure, len(b.Station.Lines))
-	for _, departure := range b.Departures {
-		byLine[departure.Line.ID] = append(byLine[departure.Line.ID], departure)
+	if len(b.Departures) == 0 {
+		out.WriteString("\nNo departures\n")
+		return out.String()
 	}
 
-	lines := make([]Line, 0, len(b.Station.Lines)+len(b.Departures))
-	seen := make(map[string]struct{}, len(b.Station.Lines))
-	for _, line := range b.Station.Lines {
-		seen[line.ID] = struct{}{}
-		lines = append(lines, line)
-	}
-	for _, departure := range b.Departures {
-		if _, ok := seen[departure.Line.ID]; ok {
-			continue
-		}
-		seen[departure.Line.ID] = struct{}{}
-		lines = append(lines, departure.Line)
-	}
+	var groups []*lineDepartures
+	lineIndex := make(map[string]*lineDepartures)
+	destIndex := make(map[string]map[string]*destDepartures)
 
-	for _, line := range lines {
-		output.WriteString("\nLine:")
-		output.WriteString(line.Name)
-		output.WriteString(":\n")
-
-		departures := byLine[line.ID]
-		if len(departures) == 0 {
-			output.WriteString("  No departures\n")
-			continue
+	for _, dep := range b.Departures {
+		lineID := dep.Line.ID
+		lg, ok := lineIndex[lineID]
+		if !ok {
+			lg = &lineDepartures{line: dep.Line}
+			lineIndex[lineID] = lg
+			destIndex[lineID] = make(map[string]*destDepartures)
+			groups = append(groups, lg)
 		}
 
-		// Indent each departure under its line and terminate with a newline.
-		for _, departure := range departures {
-			output.WriteString("  ")
-			output.WriteString(departure.String())
-			output.WriteString("\n")
+		dg, ok := destIndex[lineID][dep.Destination]
+		if !ok {
+			dg = &destDepartures{destination: dep.Destination}
+			destIndex[lineID][dep.Destination] = dg
+			lg.destinations = append(lg.destinations, dg)
+		}
+
+		dg.departures = append(dg.departures, dep)
+	}
+
+	for _, lg := range groups {
+		fmt.Fprintf(&out, "\nLine %s:\n", lg.line.Name)
+		for _, dg := range lg.destinations {
+			fmt.Fprintf(&out, "  🏫 %s ➡️\n", dg.destination)
+
+			slices.SortFunc(dg.departures, func(a, b Departure) int {
+				return a.ExpectedArrivalTime.Compare(b.ExpectedArrivalTime)
+			})
+
+			for _, dep := range dg.departures {
+				fmt.Fprintf(&out, "    %s\n", dep)
+			}
 		}
 	}
 
-	return output.String()
+	return out.String()
 }
