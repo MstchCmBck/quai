@@ -101,17 +101,5 @@ func (p *provider) Departures(ctx context.Context, st departures.Station) ([]dep
 	if err := p.ensureReferentials(ctx); err != nil {
 		return nil, err
 	}
-
-	var departs []departures.Departure
-	for _, line := range st.Lines {
-		d, err := p.stopMonitoring(ctx, wrapStopArea(st.ID), wrapLineRef(line.ID))
-		if err != nil {
-			return nil, err
-		}
-		for i := range d {
-			d[i].Line = line
-		}
-		departs = append(departs, d...)
-	}
-	return departs, nil
+	return p.stopMonitoring(ctx, wrapStopArea(st.ID))
 }

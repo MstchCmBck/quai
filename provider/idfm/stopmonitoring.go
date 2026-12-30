@@ -90,7 +90,7 @@ type reference struct {
 }
 
 // stopMonitoring retrieves the []Departure from a GET REST request.
-func (p *provider) stopMonitoring(ctx context.Context, stopAreaRef, lineRef string) ([]departures.Departure, error) {
+func (p *provider) stopMonitoring(ctx context.Context, stopAreaRef string) ([]departures.Departure, error) {
 	endpoint, err := url.JoinPath(
 		"https://prim.iledefrance-mobilites.fr/marketplace",
 		"stop-monitoring")
@@ -105,7 +105,6 @@ func (p *provider) stopMonitoring(ctx context.Context, stopAreaRef, lineRef stri
 
 	query := parsed.Query()
 	query.Set("MonitoringRef", stopAreaRef)
-	query.Set("LineRef", lineRef)
 	parsed.RawQuery = query.Encode()
 
 	req, err := http.NewRequestWithContext(ctx,
@@ -179,8 +178,15 @@ func (p *provider) stopMonitoring(ctx context.Context, stopAreaRef, lineRef stri
 			vehicleFeatureName = "none"
 		}
 
+		lineRef := v.MonitoredVehicleJourney.LineRef.Value
+		line := departures.Line{
+			ID:   lineRef,
+			Name: "",
+			Mode: "",
+		}
+
 		d := departures.Departure{
-			Line:                  departures.Line{},
+			Line:                  line,
 			Destination:           destinationName,
 			Platform:              v.MonitoredVehicleJourney.MonitoredCall.ArrivalPlatformName.Value,
 			Status:                v.MonitoredVehicleJourney.MonitoredCall.ArrivalStatus,
