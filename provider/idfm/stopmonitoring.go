@@ -171,28 +171,27 @@ func (p *provider) stopMonitoring(ctx context.Context, stopAreaRef string) ([]de
 			destinationName = "unknown"
 		}
 
-		var vehicleFeatureName string
-		if len(v.MonitoredVehicleJourney.VehicleFeatureRef) > 0 {
-			feature := v.MonitoredVehicleJourney.VehicleFeatureRef[0]
-			switch feature {
-			case "longTrain":
-				vehicleFeatureName = "🚂🚃🚃🚃"
-			case "shortTrain":
-				vehicleFeatureName = "🚂🚃"
-			}
-		}
-
 		lineRef := v.MonitoredVehicleJourney.LineRef.Value
 		line, isFound := p.findLine(lineRef)
 		if !isFound {
 			line = departures.Line{
-				ID:   unwrapLineRef(lineRef),
-				Name: "unknown",
-				Mode: "unknown",
+				ID:          unwrapLineRef(lineRef),
+				Name:        "unknown",
+				VehicleType: departures.UnknownVehicleType,
 			}
 		}
 
-		var status departures.Status
+		if len(v.MonitoredVehicleJourney.VehicleFeatureRef) > 0 {
+			feature := v.MonitoredVehicleJourney.VehicleFeatureRef[0]
+			switch feature {
+			case "longTrain":
+				line.VehicleType = departures.LongTrain
+			case "shortTrain":
+				line.VehicleType = departures.ShortTrain
+			}
+		}
+
+		var status departures.DepartureStatus
 		switch v.MonitoredVehicleJourney.MonitoredCall.ArrivalStatus {
 		case "onTime":
 			status = departures.OnTime
@@ -201,7 +200,7 @@ func (p *provider) stopMonitoring(ctx context.Context, stopAreaRef string) ([]de
 		case "canceled":
 			status = departures.Canceled
 		default:
-			status = departures.Unknown
+			status = departures.UnknownStatus
 		}
 
 		d := departures.Departure{
@@ -209,7 +208,6 @@ func (p *provider) stopMonitoring(ctx context.Context, stopAreaRef string) ([]de
 			Destination:           destinationName,
 			Platform:              v.MonitoredVehicleJourney.MonitoredCall.ArrivalPlatformName.Value,
 			Status:                status,
-			VehicleFeature:        vehicleFeatureName,
 			AimedArrivalTime:      aimedArrivalTime,
 			AimedDepartureTime:    aimedDepartureTime,
 			ExpectedArrivalTime:   expectedArrivalTime,

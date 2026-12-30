@@ -60,11 +60,25 @@ func (p *provider) warmupLines(ctx context.Context) error {
 func (p *provider) findLine(ref string) (departures.Line, bool) {
 	ref = unwrapLineRef(ref)
 	for _, l := range p.lines {
+		var vtype departures.VehicleType
+		switch l.TransportMode {
+		case "tram":
+			vtype = departures.Tram
+		case "train":
+			vtype = departures.Train
+		case "bus":
+			vtype = departures.Bus
+		case "metro":
+			vtype = departures.Metro
+		default:
+			vtype = departures.UnknownVehicleType
+		}
+
 		if l.ID == ref {
 			return departures.Line{
-				ID:   ref,
-				Name: l.resolveName(),
-				Mode: l.TransportMode,
+				ID:          ref,
+				Name:        l.resolveName(),
+				VehicleType: vtype,
 			}, true
 		}
 	}

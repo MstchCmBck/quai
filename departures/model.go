@@ -9,13 +9,13 @@ import (
 // Line is a route served by a station. ID is opaque and provider-native:
 // comparable only within one provider.
 type Line struct {
-	ID   string
-	Name string
-	Mode string
+	ID          string
+	Name        string
+	VehicleType VehicleType
 }
 
 func (l Line) String() string {
-	return l.Mode + " line " + l.Name
+	return fmt.Sprint("%s line %s", l.VehicleType, " line ", l.Name)
 }
 
 // Station is a place where departures are monitored. ID is opaque and
@@ -30,20 +30,41 @@ func (s Station) String() string {
 	return s.Name
 }
 
-type Status int
+type DepartureStatus int
 
 const (
-	OnTime Status = iota
+	OnTime DepartureStatus = iota
 	Delayed
 	Canceled
-	Unknown
+	UnknownStatus
 )
+
+type VehicleType int
+
+const (
+	Metro VehicleType = iota
+	Train
+	LongTrain
+	ShortTrain
+	Bus
+	Tram
+	UnknownVehicleType
+)
+
+var vehiculeTypeName = map[VehicleType]string{
+	Metro:      "🚇",
+	Train:      "🚆",
+	LongTrain:  "🚄",
+	ShortTrain: "🚈",
+	Bus:        "🚌",
+	Tram:       "🚊",
+}
 
 // Departure is one scheduled/expected vehicle call at a station.
 type Departure struct {
 	Line                                       Line
-	Status                                     Status
-	Destination, Platform, VehicleFeature      string
+	Status                                     DepartureStatus
+	Destination, Platform                      string
 	AimedArrivalTime, AimedDepartureTime       time.Time
 	ExpectedArrivalTime, ExpectedDepartureTime time.Time
 }
@@ -54,7 +75,7 @@ func (d Departure) String() string {
 	var b strings.Builder
 
 	switch d.Status {
-	case OnTime, Unknown:
+	case OnTime, UnknownStatus:
 		b.WriteString(formatTime(d.ExpectedArrivalTime))
 		b.WriteString(" ✅")
 		b.WriteString(formatTime(d.ExpectedDepartureTime))
@@ -74,9 +95,9 @@ func (d Departure) String() string {
 		b.WriteString(d.Platform)
 	}
 
-	if len(d.VehicleFeature) > 0 {
+	if d.Line.VehicleType != UnknownVehicleType {
 		b.WriteString(" - ")
-		b.WriteString(d.VehicleFeature)
+		b.WriteString(vehiculeTypeName[d.Line.VehicleType])
 	}
 
 	return b.String()
