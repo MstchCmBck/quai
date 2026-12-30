@@ -70,9 +70,9 @@ func (b Board) String() string {
 		output.WriteString(":\n")
 
 		for _, dest := range destOrder[line.ID] {
-			output.WriteString("  To ")
+			output.WriteString("  🏫 ")
 			output.WriteString(dest)
-			output.WriteString(" ➡️:\n")
+			output.WriteString(" ➡️\n")
 
 			for _, departure := range byLine[line.ID][dest] {
 				output.WriteString("    ")

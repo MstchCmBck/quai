@@ -67,18 +67,17 @@ func (d Departure) String() string {
 	case Canceled:
 		b.WriteString("Canceled ❌")
 	}
-	b.WriteString("On Platform: ")
-	b.WriteString(d.Platform)
-	b.WriteString(" - ")
 
-	b.WriteString("Train length: ")
-	b.WriteString(d.VehicleFeature)
-	b.WriteString(" - ")
+	if len(d.Platform) > 0 {
+		b.WriteString(" - ")
+		b.WriteString("🚉 ")
+		b.WriteString(d.Platform)
+	}
 
-
-
-	b.WriteString("Status: ")
-	b.WriteString(d.Status)
+	if len(d.VehicleFeature) > 0 {
+		b.WriteString(" - ")
+		b.WriteString(d.VehicleFeature)
+	}
 
 	return b.String()
 }
