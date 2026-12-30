@@ -139,7 +139,7 @@ func TestWarmupRetriesAfterErrorAndMemoisesSuccess(t *testing.T) {
 	}))
 
 	err := p.Warmup(context.Background())
-	if err == nil || err.Error() != "Unexpected HTTP status: 500" {
+	if err == nil || err.Error() != "unexpected HTTP status: 500" {
 		t.Fatalf("Warmup() error = %v, want Unexpected HTTP status: 500", err)
 	}
 	if p.warm {
