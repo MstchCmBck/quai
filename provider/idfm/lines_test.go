@@ -53,25 +53,6 @@ func TestLineJSONResolveName(t *testing.T) {
 	}
 }
 
-func TestWrapLineRef(t *testing.T) {
-	tests := []struct {
-		name string
-		ref  string
-		want string
-	}{
-		{name: "identifier", ref: "line-1", want: "STIF:Line::line-1:"},
-		{name: "empty identifier", ref: "", want: "STIF:Line:::"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := wrapLineRef(tt.ref); got != tt.want {
-				t.Errorf("wrapLineRef(%q) = %q, want %q", tt.ref, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestUnwrapLineRef(t *testing.T) {
 	tests := []struct {
 		name string
@@ -108,9 +89,16 @@ func TestFindLine(t *testing.T) {
 		wantFound bool
 	}{
 		{
-			name:      "match uses first record",
+			name:      "bare identifier uses first record",
 			database:  database,
 			id:        "line-1",
+			want:      departures.Line{ID: "line-1", Name: "IDF Line 1", Mode: "metro"},
+			wantFound: true,
+		},
+		{
+			name:      "wrapped STIF identifier",
+			database:  database,
+			id:        "STIF:Line::line-1:",
 			want:      departures.Line{ID: "line-1", Name: "IDF Line 1", Mode: "metro"},
 			wantFound: true,
 		},
@@ -122,7 +110,7 @@ func TestFindLine(t *testing.T) {
 			wantFound: true,
 		},
 		{
-			name:     "unknown identifier",
+			name:     "identifier absent from referential",
 			database: database,
 			id:       "missing",
 		},
@@ -157,6 +145,8 @@ func TestWarmupLinesFromCache(t *testing.T) {
 	{"id_line":"line-1","name_line":"Line 1","networkname":"IDF","transportmode":"metro"}
 ]`)
 	p.lines = []lineJSON{{ID: "stale"}}
+	requestCount := 0
+	failHTTPRequestsForTest(p, &requestCount)
 
 	if err := p.warmupLines(context.Background()); err != nil {
 		t.Fatalf("warmupLines() error = %v", err)
@@ -167,11 +157,16 @@ func TestWarmupLinesFromCache(t *testing.T) {
 	if !reflect.DeepEqual(p.lines, want) {
 		t.Errorf("lines = %#v, want %#v", p.lines, want)
 	}
+	if requestCount != 0 {
+		t.Errorf("request count = %d, want 0", requestCount)
+	}
 }
 
 func TestWarmupLinesRejectsMalformedCache(t *testing.T) {
 	p := newTestProvider(t)
 	writeLineCacheForTest(t, p.dir, `[{"id_line":`)
+	requestCount := 0
+	failHTTPRequestsForTest(p, &requestCount)
 
 	err := p.warmupLines(context.Background())
 	if err == nil {
@@ -180,6 +175,9 @@ func TestWarmupLinesRejectsMalformedCache(t *testing.T) {
 	wantErr := `unexpected EOF within "/0/id_line"`
 	if !strings.Contains(err.Error(), wantErr) {
 		t.Errorf("warmupLines() error = %q, want error containing %q", err.Error(), wantErr)
+	}
+	if requestCount != 0 {
+		t.Errorf("request count = %d, want 0", requestCount)
 	}
 }
 

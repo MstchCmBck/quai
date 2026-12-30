@@ -24,9 +24,9 @@ quai init --api-key YOUR_API_KEY
 
 Use `--provider` / `-p` to select a provider for this invocation. The configuration is written to `~/.config/quai/config.toml`, and the command prints `Successfully initialized quai! Configuration saved to <path>`, `Station referential cached`, and `Line referential cached`.
 
-For the bundled `idfm` provider, warming downloads three source datasets and writes five JSON files under `os.UserCacheDir()/quai/<provider>/` (on Linux, `$XDG_CACHE_HOME/quai/<provider>` or `~/.cache/quai/<provider>`): `arrets.json` (stops), `unformatedlinerefs.json` (raw real-time perimeter records), `linerefs.json` (derived line to stop-point pairs), `stations.json` (derived joined stations), and `lines.json` (line referential). Upgrading from the old flat `quai/*.json` layout uses the new provider-namespaced directory, so the three source datasets are downloaded once more and the derived files are rebuilt.
+For the bundled `idfm` provider, warming downloads two source datasets and writes two JSON files under `os.UserCacheDir()/quai/<provider>/` (on Linux, `$XDG_CACHE_HOME/quai/<provider>` or `~/.cache/quai/<provider>`): `stations.json` (the raw `arrets` stop-point export, one row per stop point) and `lines.json` (line referential). A `stations.json` written by the previous schema is rejected at load time and re-fetched, so upgrading users pay one extra download.
 
-Sources: <https://data.iledefrance-mobilites.fr/explore/dataset/arrets/>, <https://data.iledefrance.fr/explore/dataset/perimetre-des-donnees-temps-reel-disponibles-sur-la-plateforme-dechanges-stif/>, and <https://data.iledefrance-mobilites.fr/explore/dataset/referentiel-des-lignes/>. The first run therefore needs network access to `data.iledefrance-mobilites.fr` and `data.iledefrance.fr`.
+Sources: <https://data.iledefrance-mobilites.fr/explore/dataset/arrets/> and <https://data.iledefrance-mobilites.fr/explore/dataset/referentiel-des-lignes/>. The first run therefore needs network access to `data.iledefrance-mobilites.fr`.
 
 ### 2. `quai departures`
 
@@ -36,11 +36,11 @@ quai departures --station "Gallieni - Jonas"
 
 The API key configured by `quai init` is required. `--station` / `-s` is required and must equal a station name exactly as it appears in the IDFM "Arrêts" dataset: matching is a plain case-sensitive comparison, so case, accents, and punctuation must match, and a full MonitoringRef such as `STIF:StopArea:SP:42587:` does not match. Use `--provider` / `-p` to override the configured provider for this invocation. `--line` / `-l` and `--direction` / `-d` are accepted but currently ignored; they have no effect on the request or the output.
 
-For the bundled IDFM adapter, departures are only fetched and displayed for lines present in the line referential; line refs absent from it are dropped before any request is made.
+For the bundled IDFM adapter, lines are resolved from each returned visit's `LineRef` using `lines.json`; a visit whose line is absent from the referential is still shown with line name and mode `unknown`.
 
-For each line served by the station, one sequential request is sent to `https://prim.iledefrance-mobilites.fr/marketplace/stop-monitoring` with `MonitoringRef=STIF:StopArea:SP:<zdaid>:`, `LineRef=STIF:Line::<id_line>:`, and the configured key in the `apikey` header.
+A single request is sent to `https://prim.iledefrance-mobilites.fr/marketplace/stop-monitoring` with `MonitoringRef=STIF:StopArea:SP:<zdaid>:` and the configured key in the `apikey` header.
 
-The output starts with the header `Next departures from station <name>:`, emitted once. Each line appears as `Line:<networkname> <name_line>:`, followed by `  No departures` when there is nothing, or one indented row per departure:
+The output starts with the header `Next departures from station <name>:`, emitted once. Each line with returned departures appears as `Line:<networkname> <name_line>:`, followed by one indented row per departure; lines without returned departures are omitted:
 
 ```text
   To: <destination> - On Platform: <platform> - Train length: <vehicle feature> - Aimed Arrival Time: HH:MM:SS - Aimed Departure Time: HH:MM:SS - Expected Arrival Time: HH:MM:SS - Expected Departure Time: HH:MM:SS - Status: <status>
@@ -80,4 +80,4 @@ The config directory is created with owner-only permissions (`0700`), and the fi
 
 ## Providers
 
-`idfm` (Île-de-France Mobilités) is currently the only bundled provider. Adding a provider requires a new `provider/<name>` package, a `departures.Register` call from that package's `init()` function, and a blank import in `cmd/providers.go`. See [the provider guide](docs/providers.md) for the interfaces, registration, caching, and error contracts.
+`idfm` (Île-de-France Mobilités) is currently the only bundled provider. Adding a provider requires a new `provider/<name>` package, a `departures.Register` call from that package's `init()` function, and a blank import in `cmd/providers.go`.

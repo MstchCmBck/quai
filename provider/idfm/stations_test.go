@@ -9,32 +9,10 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
+	"github.com/MstchCmBck/quai/cache"
 	"github.com/MstchCmBck/quai/departures"
 )
-
-func TestUnwrapStopPointRef(t *testing.T) {
-	tests := []struct {
-		name string
-		ref  string
-		want string
-	}{
-		{name: "wrapped", ref: "STIF:StopPoint:Q:stop-1:", want: "stop-1"},
-		{name: "bare", ref: "stop-1", want: "stop-1"},
-		{name: "prefix only", ref: "STIF:StopPoint:Q:stop-1", want: "stop-1"},
-		{name: "suffix only", ref: "stop-1:", want: "stop-1"},
-		{name: "empty", ref: "", want: ""},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := unwrapStopPointRef(tt.ref); got != tt.want {
-				t.Errorf("unwrapStopPointRef(%q) = %q, want %q", tt.ref, got, tt.want)
-			}
-		})
-	}
-}
 
 func TestWrapStopArea(t *testing.T) {
 	tests := []struct {
@@ -55,103 +33,31 @@ func TestWrapStopArea(t *testing.T) {
 	}
 }
 
-func TestGenerateStations(t *testing.T) {
-	tests := []struct {
-		name   string
-		arrets []arretJSON
-		lines  []lineStopRecord
-		want   []stationJSON
-	}{
-		{
-			name: "nil input",
-			want: []stationJSON{},
-		},
-		{
-			name:   "empty input",
-			arrets: []arretJSON{},
-			lines:  []lineStopRecord{},
-			want:   []stationJSON{},
-		},
-		{
-			name: "groups deduplicates and preserves order",
-			arrets: []arretJSON{
-				{StopPointRef: "stop-1", StopAreaRef: "area-1", Name: "Central", Type: "stop_area", Town: "Paris"},
-				{StopPointRef: "stop-1", StopAreaRef: "area-1", Name: "Duplicate", Type: "ignored", Town: "Ignored"},
-				{StopPointRef: "stop-2", StopAreaRef: "area-1", Name: "Central second", Type: "ignored", Town: "Ignored"},
-				{StopPointRef: "stop-3", Name: "Fallback", Type: "stop_point", Town: "Lyon"},
-				{StopAreaRef: "area-no-stop", Name: "No stop", Type: "stop_area", Town: "Paris"},
-				{Name: "Skipped"},
-			},
-			lines: []lineStopRecord{
-				{LineRef: "line-1", StopPointRef: "stop-1"},
-				{LineRef: "line-1", StopPointRef: "stop-1"},
-				{LineRef: "line-2", StopPointRef: "stop-1"},
-				{LineRef: "line-2", StopPointRef: "stop-2"},
-				{LineRef: "line-3", StopPointRef: "stop-2"},
-				{LineRef: "line-4", StopPointRef: "stop-3"},
-				{LineRef: "", StopPointRef: "stop-1"},
-				{LineRef: "line-5", StopPointRef: ""},
-				{LineRef: "line-6", StopPointRef: "unknown"},
-			},
-			want: []stationJSON{
-				{
-					ID: "area-1", Name: "Central", Type: "stop_area", Town: "Paris",
-					Stops: []string{"stop-1", "stop-2"},
-					Lines: []string{"line-1", "line-2", "line-3"},
-				},
-				{
-					ID: "stop-3", Name: "Fallback", Type: "stop_point", Town: "Lyon",
-					Stops: []string{"stop-3"}, Lines: []string{"line-4"},
-				},
-				{
-					ID: "area-no-stop", Name: "No stop", Type: "stop_area", Town: "Paris",
-					Stops: []string{},
-				},
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := generateStations(tt.arrets, tt.lines); !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("generateStations() = %#v, want %#v", got, tt.want)
-			}
-		})
-	}
-}
-
 func TestFindStation(t *testing.T) {
-	lines := []lineJSON{
-		{ID: "line-1", Network: "IDF", Name: "Line 1", TransportMode: "metro"},
-		{ID: "line-2", Network: "IDF", Name: "Line 2", TransportMode: "bus"},
-	}
-	database := []stationJSON{
-		{ID: "area-1", Name: "Central", Town: "Paris", Lines: []string{"line-1", "missing", "line-2"}},
-		{ID: "area-duplicate", Name: "Central", Lines: []string{"line-2"}},
+	database := []arretJSON{
+		{StopPointRef: "stop-1", Name: "Central", Type: "stop_area", Town: "Paris", StopAreaRef: "area-1"},
+		{StopPointRef: "stop-2", Name: "Central", Type: "stop_area", Town: "Duplicate", StopAreaRef: "area-duplicate"},
+		{StopPointRef: "stop-3", Name: "North", Type: "stop_point", Town: "Lyon", StopAreaRef: "area-2"},
 	}
 	tests := []struct {
 		name      string
-		database  []stationJSON
+		database  []arretJSON
 		query     string
 		want      departures.Station
 		wantFound bool
 	}{
-		// Characterization: dropping unknown refs is current behavior. For
-		// "display all destinations", this can silently omit a line's departures
-		// and must be revisited when findStation/station.go:236-246 changes.
 		{
-			name:     "characterization: currently drops line refs absent from the line database",
-			database: database,
-			query:    "Central",
-			want: departures.Station{
-				ID:   "area-1",
-				Name: "Central",
-				Town: "Paris",
-				Lines: []departures.Line{
-					{ID: "line-1", Name: "IDF Line 1", Mode: "metro"},
-					{ID: "line-2", Name: "IDF Line 2", Mode: "bus"},
-				},
-			},
+			name:      "exact name returns stop area and town",
+			database:  database,
+			query:     "Central",
+			want:      departures.Station{ID: "area-1", Name: "Central", Town: "Paris"},
+			wantFound: true,
+		},
+		{
+			name:      "another exact name",
+			database:  database,
+			query:     "North",
+			want:      departures.Station{ID: "area-2", Name: "North", Town: "Lyon"},
 			wantFound: true,
 		},
 		{
@@ -165,18 +71,6 @@ func TestFindStation(t *testing.T) {
 			query:    "Missing",
 		},
 		{
-			name: "station without lines",
-			database: []stationJSON{
-				{ID: "area-empty", Name: "Empty"},
-			},
-			query: "Empty",
-			want: departures.Station{
-				ID:   "area-empty",
-				Name: "Empty",
-			},
-			wantFound: true,
-		},
-		{
 			name:  "nil database",
 			query: "Central",
 		},
@@ -184,7 +78,7 @@ func TestFindStation(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p := &provider{stations: tt.database, lines: lines, warm: true}
+			p := &provider{arrets: tt.database}
 			got, found := p.findStation(tt.query)
 			if found != tt.wantFound {
 				t.Errorf("findStation() found = %v, want %v", found, tt.wantFound)
@@ -199,114 +93,124 @@ func TestFindStation(t *testing.T) {
 func TestWarmupStationsFromCache(t *testing.T) {
 	p := newTestProvider(t)
 	writeStationCacheForTest(t, p.dir, `[
-	{"id":"area-1","name":"Central","type":"stop_area","town":"Paris","stops":["stop-1"],"lines":["line-1"]}
+	{"arrid":"stop-1","arrname":"Central","arrtype":"stop_area","arrtown":"Paris","zdaid":"area-1"},
+	{"arrid":"stop-2","arrname":"North","arrtype":"stop_point","arrtown":"Lyon","zdaid":"area-2"}
 ]`)
-	p.stations = []stationJSON{{ID: "stale"}}
+	p.arrets = []arretJSON{{StopPointRef: "stale"}}
+	requestCount := 0
+	failHTTPRequestsForTest(p, &requestCount)
 
 	if err := p.warmupStations(context.Background()); err != nil {
 		t.Fatalf("warmupStations() error = %v", err)
 	}
-	want := []stationJSON{{
-		ID: "area-1", Name: "Central", Type: "stop_area", Town: "Paris",
-		Stops: []string{"stop-1"}, Lines: []string{"line-1"},
-	}}
-	if !reflect.DeepEqual(p.stations, want) {
-		t.Errorf("stations = %#v, want %#v", p.stations, want)
+	want := []arretJSON{
+		{StopPointRef: "stop-1", Name: "Central", Type: "stop_area", Town: "Paris", StopAreaRef: "area-1"},
+		{StopPointRef: "stop-2", Name: "North", Type: "stop_point", Town: "Lyon", StopAreaRef: "area-2"},
+	}
+	if !reflect.DeepEqual(p.arrets, want) {
+		t.Errorf("arrets = %#v, want %#v", p.arrets, want)
+	}
+	if requestCount != 0 {
+		t.Errorf("request count = %d, want 0", requestCount)
 	}
 }
 
 func TestWarmupStationsRejectsMalformedCache(t *testing.T) {
 	p := newTestProvider(t)
-	writeStationCacheForTest(t, p.dir, `[{"id":`)
-	p.stations = []stationJSON{{ID: "stale"}}
-	wantDatabase := []stationJSON{{ID: "stale"}}
+	writeStationCacheForTest(t, p.dir, `[{"arrid":`)
+	p.arrets = []arretJSON{{StopPointRef: "stale"}}
+	wantDatabase := []arretJSON{{StopPointRef: "stale"}}
+	requestCount := 0
+	failHTTPRequestsForTest(p, &requestCount)
 
 	err := p.warmupStations(context.Background())
 	if err == nil {
 		t.Fatal("warmupStations() error = nil, want malformed cache error")
 	}
-	wantErr := `unexpected EOF within "/0/id"`
+	wantErr := `unexpected EOF within "/0/arrid"`
 	if !strings.Contains(err.Error(), wantErr) {
 		t.Errorf("warmupStations() error = %q, want error containing %q", err.Error(), wantErr)
 	}
-	if !reflect.DeepEqual(p.stations, wantDatabase) {
-		t.Errorf("stations = %#v, want unchanged %#v", p.stations, wantDatabase)
+	if !reflect.DeepEqual(p.arrets, wantDatabase) {
+		t.Errorf("arrets = %#v, want unchanged %#v", p.arrets, wantDatabase)
+	}
+	if requestCount != 0 {
+		t.Errorf("request count = %d, want 0", requestCount)
 	}
 }
 
-func TestWarmupIgnoresLegacyCache(t *testing.T) {
-	const (
-		arretsPath    = "/api/explore/v2.1/catalog/datasets/arrets/exports/json"
-		lineStopsPath = "/api/explore/v2.1/catalog/datasets/perimetre-des-donnees-temps-reel-disponibles-sur-la-plateforme-dechanges-stif/exports/json"
-		linesPath     = "/api/explore/v2.1/catalog/datasets/referentiel-des-lignes/exports/json"
-	)
-	cacheHome := t.TempDir()
-	legacyDir := filepath.Join(cacheHome, "quai")
-	legacyFiles := map[string]string{
-		"stations.json":           `[{"id":"legacy-area","name":"Legacy Central","type":"stop_area","town":"Paris","stops":[],"lines":["legacy-line"]}]`,
-		"lines.json":              `[{"id_line":"legacy-line","name_line":"Legacy Line","networkname":"Legacy","transportmode":"bus"}]`,
-		"arrets.json":             `[{"arrid":"legacy-stop","arrname":"Legacy Central","arrtype":"stop_area","arrtown":"Paris","zdaid":"legacy-area"}]`,
-		"linerefs.json":           `[{"line":"legacy-line","siri_stoppointref":"legacy-stop"}]`,
-		"unformatedlinerefs.json": `[{"line":"STIF:Line::legacy-line:","siri_stoppointref":"STIF:StopPoint:Q:legacy-stop:"}]`,
-	}
-	if err := os.MkdirAll(legacyDir, 0o700); err != nil {
-		t.Fatalf("create legacy cache directory: %v", err)
-	}
-	for name, contents := range legacyFiles {
-		if err := os.WriteFile(filepath.Join(legacyDir, name), []byte(contents), 0o600); err != nil {
-			t.Fatalf("write legacy %s cache: %v", name, err)
-		}
-	}
-
-	p := newTestProviderAt(t, filepath.Join(legacyDir, providerName))
-	p.client = &http.Client{Transport: characterizationRoundTripFunc(func(r *http.Request) (*http.Response, error) {
-		var body string
-		switch r.URL.Path {
-		case arretsPath:
-			body = characterizationArretsFixture
-		case lineStopsPath:
-			body = characterizationLineStopsFixture
-		case linesPath:
-			body = characterizationLinesFixture
-		default:
+func TestWarmupStationsRejectsLegacyDerivedCache(t *testing.T) {
+	p := newTestProvider(t)
+	writeStationCacheForTest(t, p.dir, `[{"id":"x","name":"Central","type":"bus","town":"T","stops":["s"],"lines":["l"]}]`)
+	const fetched = `[
+	{"arrid":"stop-1","arrname":"Central","arrtype":"stop_area","arrtown":"Paris","zdaid":"area-1"},
+	{"arrid":"stop-2","arrname":"No area","arrtype":"stop_point","arrtown":"Lyon","zdaid":""}
+]`
+	requestCount := 0
+	swapHTTPClientForTest(p, characterizationRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		requestCount++
+		if r.URL.Path != characterizationArretsPath {
 			return nil, fmt.Errorf("unexpected request path %q", r.URL.Path)
 		}
-		return characterizationHTTPResponse(http.StatusOK, body), nil
-	}), Timeout: 30 * time.Second}
+		return characterizationHTTPResponse(http.StatusOK, fetched), nil
+	}))
 
-	if err := p.Warmup(context.Background()); err != nil {
-		t.Fatalf("Warmup() error = %v", err)
+	if err := p.warmupStations(context.Background()); err != nil {
+		t.Fatalf("warmupStations() error = %v", err)
 	}
-	if _, found := p.findStation("Legacy Central"); found {
-		t.Error("findStation() found a station from the legacy cache, want miss")
+	if requestCount != 1 {
+		t.Errorf("request count = %d, want 1", requestCount)
 	}
-	if _, found := p.findLine("legacy-line"); found {
-		t.Error("findLine() found a line from the legacy cache, want miss")
+	wantArrets := []arretJSON{
+		{StopPointRef: "stop-1", Name: "Central", Type: "stop_area", Town: "Paris", StopAreaRef: "area-1"},
 	}
-	if _, found := p.findStation("Central"); !found {
-		t.Error("findStation() did not find a station from the downloaded datasets")
+	if !reflect.DeepEqual(p.arrets, wantArrets) {
+		t.Errorf("arrets = %#v, want filtered fetched rows %#v", p.arrets, wantArrets)
 	}
 
-	for name, legacyContents := range legacyFiles {
-		legacyPath := filepath.Join(legacyDir, name)
-		gotLegacy, err := os.ReadFile(legacyPath)
-		if err != nil {
-			t.Fatalf("read legacy %s cache: %v", name, err)
-		}
-		if string(gotLegacy) != legacyContents {
-			t.Errorf("legacy %s cache was modified", name)
-		}
-
-		namespacedPath := filepath.Join(p.dir, name)
-		gotNamespaced, err := os.ReadFile(namespacedPath)
-		if err != nil {
-			t.Errorf("read namespaced %s cache: %v", name, err)
-			continue
-		}
-		if string(gotNamespaced) == legacyContents {
-			t.Errorf("namespaced %s cache adopted the legacy contents", name)
-		}
+	wantCached := []arretJSON{
+		wantArrets[0],
+		{StopPointRef: "stop-2", Name: "No area", Type: "stop_point", Town: "Lyon"},
 	}
+	cached, err := cache.New[arretJSON](p.dir).Load("stations")
+	if err != nil {
+		t.Fatalf("load rewritten stations cache: %v", err)
+	}
+	if !reflect.DeepEqual(cached, wantCached) {
+		t.Errorf("stations cache = %#v, want raw fetched rows %#v", cached, wantCached)
+	}
+}
+
+func TestWarmupStationsFiltersUnusableArrets(t *testing.T) {
+	p := newTestProvider(t)
+	writeStationCacheForTest(t, p.dir, `[
+	{"arrid":"stop-1","arrname":"Central","arrtype":"stop_area","arrtown":"Paris","zdaid":"area-1"},
+	{"arrid":"","arrname":"Missing stop","arrtype":"stop_point","arrtown":"Paris","zdaid":"area-2"},
+	{"arrid":"stop-3","arrname":"Missing area","arrtype":"stop_point","arrtown":"Lyon","zdaid":""},
+	{"arrid":"","arrname":"Missing both","arrtype":"stop_point","arrtown":"Lyon","zdaid":""}
+]`)
+	requestCount := 0
+	failHTTPRequestsForTest(p, &requestCount)
+
+	if err := p.warmupStations(context.Background()); err != nil {
+		t.Fatalf("warmupStations() error = %v", err)
+	}
+	want := []arretJSON{
+		{StopPointRef: "stop-1", Name: "Central", Type: "stop_area", Town: "Paris", StopAreaRef: "area-1"},
+	}
+	if !reflect.DeepEqual(p.arrets, want) {
+		t.Errorf("arrets = %#v, want only usable rows %#v", p.arrets, want)
+	}
+	if requestCount != 0 {
+		t.Errorf("request count = %d, want 0", requestCount)
+	}
+}
+
+func failHTTPRequestsForTest(p *provider, requestCount *int) {
+	swapHTTPClientForTest(p, characterizationRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		*requestCount = *requestCount + 1
+		return nil, fmt.Errorf("unexpected request path %q", r.URL.Path)
+	}))
 }
 
 func newTestProvider(t *testing.T) *provider {

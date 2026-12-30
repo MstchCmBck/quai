@@ -17,12 +17,12 @@ const providerName = "idfm"
 func init() { departures.Register(providerName, New) }
 
 type provider struct {
-	dir      string // cache directory (already provider-namespaced when supplied)
-	apiKey   string
-	client   *http.Client // seam: tests substitute client.Transport
-	stations []stationJSON
-	lines    []lineJSON
-	warm     bool // referentials loaded successfully
+	dir    string // cache directory (already provider-namespaced when supplied)
+	apiKey string
+	client *http.Client // seam: tests substitute client.Transport
+	arrets []arretJSON
+	lines  []lineJSON
+	warm   bool // referentials loaded successfully
 }
 
 // New constructs the IDFM provider.
@@ -92,8 +92,8 @@ func (p *provider) FindStation(ctx context.Context, name string) (departures.Sta
 	return station, nil
 }
 
-// Departures returns the departures for every line of the station, one
-// sequential PRIM request per line, fail-fast on the first error.
+// Departures returns the departures for every line of the station using a
+// single PRIM stop-monitoring request.
 func (p *provider) Departures(ctx context.Context, st departures.Station) ([]departures.Departure, error) {
 	if p.apiKey == "" {
 		return nil, departures.ErrMissingAPIKey
@@ -101,17 +101,5 @@ func (p *provider) Departures(ctx context.Context, st departures.Station) ([]dep
 	if err := p.ensureReferentials(ctx); err != nil {
 		return nil, err
 	}
-
-	var departs []departures.Departure
-	for _, line := range st.Lines {
-		d, err := p.stopMonitoring(ctx, wrapStopArea(st.ID), wrapLineRef(line.ID))
-		if err != nil {
-			return nil, err
-		}
-		for i := range d {
-			d[i].Line = line
-		}
-		departs = append(departs, d...)
-	}
-	return departs, nil
+	return p.stopMonitoring(ctx, wrapStopArea(st.ID))
 }

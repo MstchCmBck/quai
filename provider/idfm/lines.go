@@ -56,11 +56,12 @@ func (p *provider) warmupLines(ctx context.Context) error {
 }
 
 // findLine returns the line with the given ID.
-func (p *provider) findLine(id string) (departures.Line, bool) {
+func (p *provider) findLine(ref string) (departures.Line, bool) {
+	ref = unwrapLineRef(ref)
 	for _, l := range p.lines {
-		if l.ID == id {
+		if l.ID == ref {
 			return departures.Line{
-				ID:   id,
+				ID:   ref,
 				Name: l.resolveName(),
 				Mode: l.TransportMode,
 			}, true

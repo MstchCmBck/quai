@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -150,13 +152,13 @@ func TestDeparturesRunEPropagatesReferentialError(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", cacheHome)
 	station = "Central"
 	writeDeparturesConfigForTest(t, home, "api_key = \"test-api-key\"\n")
-	writeDeparturesCacheForTest(t, cacheHome, "stations.json", `[{"id":`)
+	writeDeparturesCacheForTest(t, cacheHome, "stations.json", `[{"arrid":`)
 
 	stdout, _, err := executeDeparturesRunEForTest(t)
 	if err == nil {
 		t.Fatal("RunE() error = nil, want referential initialization error")
 	}
-	wantErr := `unexpected EOF within "/0/id"`
+	wantErr := `unexpected EOF within "/0/arrid"`
 	if !strings.Contains(err.Error(), wantErr) {
 		t.Errorf("RunE() error = %q, want error containing %q", err.Error(), wantErr)
 	}
@@ -175,13 +177,13 @@ func TestDeparturesRunEWithCachedReferentials(t *testing.T) {
 	station = "Central"
 	writeDeparturesConfigForTest(t, home, "api_key = \"test-api-key\"\n")
 	writeDeparturesCacheForTest(t, cacheHome, "stations.json", `[
-	{"id":"area-1","name":"Central","type":"stop_area","town":"Paris","stops":["stop-1"],"lines":[]}
+	{"arrid":"stop-1","arrname":"Central","arrtype":"stop_area","arrtown":"Paris","zdaid":"area-1"}
 ]`)
-	// A non-empty line cache prevents Warmup from fetching. The station has
-	// no lines, so Departures also avoids the real-time HTTP request.
+	// A non-empty line cache prevents Warmup from fetching referentials.
 	writeDeparturesCacheForTest(t, cacheHome, "lines.json", `[
 	{"id_line":"line-1","name_line":"Line 1","networkname":"IDF","transportmode":"metro"}
 ]`)
+	requests := fakeStopMonitoringTransportForTest(t)
 
 	stdout, stderr, err := executeDeparturesRunEForTest(t)
 	if err != nil {
@@ -194,6 +196,7 @@ func TestDeparturesRunEWithCachedReferentials(t *testing.T) {
 	if stderr != "" {
 		t.Errorf("RunE() stderr = %q, want empty", stderr)
 	}
+	assertSingleStopMonitoringRequestForTest(t, *requests)
 }
 
 func TestDeparturesRunERejectsUnknownProvider(t *testing.T) {
@@ -312,6 +315,7 @@ func TestDeparturesRunESelectsProvider(t *testing.T) {
 			station = "Central"
 			writeDeparturesConfigForTest(t, home, "api_key = \"test-api-key\"\n"+tt.config)
 			writeDeparturesReferentialsForTest(t, cacheHome)
+			requests := fakeStopMonitoringTransportForTest(t)
 
 			stdout, stderr, err := executeDeparturesRunEForTest(t, tt.args...)
 			if err != nil {
@@ -324,6 +328,7 @@ func TestDeparturesRunESelectsProvider(t *testing.T) {
 			if stderr != "" {
 				t.Errorf("RunE() stderr = %q, want empty", stderr)
 			}
+			assertSingleStopMonitoringRequestForTest(t, *requests)
 		})
 	}
 }
@@ -407,10 +412,61 @@ func writeDeparturesConfigForTest(t *testing.T, home, contents string) {
 	}
 }
 
+type departuresRoundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f departuresRoundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
+}
+
+func fakeStopMonitoringTransportForTest(t *testing.T) *[]*http.Request {
+	t.Helper()
+	var requests []*http.Request
+	oldTransport := http.DefaultTransport
+	http.DefaultTransport = departuresRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		requests = append(requests, r)
+		if r.URL.Host != "prim.iledefrance-mobilites.fr" || r.URL.Path != "/marketplace/stop-monitoring" {
+			return nil, fmt.Errorf("unexpected request URL %q", r.URL)
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Body: io.NopCloser(strings.NewReader(`{
+				"Siri": {"ServiceDelivery": {"StopMonitoringDelivery": []}}
+			}`)),
+			Request: r,
+		}, nil
+	})
+	t.Cleanup(func() {
+		http.DefaultTransport = oldTransport
+	})
+	return &requests
+}
+
+func assertSingleStopMonitoringRequestForTest(t *testing.T, requests []*http.Request) {
+	t.Helper()
+	if len(requests) != 1 {
+		t.Fatalf("stop-monitoring requests = %d, want 1", len(requests))
+	}
+	r := requests[0]
+	query := r.URL.Query()
+	if got, want := query.Get("MonitoringRef"), "STIF:StopArea:SP:area-1:"; got != want {
+		t.Errorf("MonitoringRef = %q, want %q", got, want)
+	}
+	if query.Has("LineRef") {
+		t.Errorf("LineRef = %q, want absent", query.Get("LineRef"))
+	}
+	if len(query) != 1 {
+		t.Errorf("request query = %v, want only MonitoringRef", query)
+	}
+	if got := r.Header.Get("apikey"); got != "test-api-key" {
+		t.Errorf("apikey header = %q, want test-api-key", got)
+	}
+}
+
 func writeDeparturesReferentialsForTest(t *testing.T, cacheHome string) {
 	t.Helper()
 	writeDeparturesCacheForTest(t, cacheHome, "stations.json", `[
-	{"id":"area-1","name":"Central","type":"stop_area","town":"Paris","stops":["stop-1"],"lines":[]}
+	{"arrid":"stop-1","arrname":"Central","arrtype":"stop_area","arrtown":"Paris","zdaid":"area-1"}
 ]`)
 	writeDeparturesCacheForTest(t, cacheHome, "lines.json", `[
 	{"id_line":"line-1","name_line":"Line 1","networkname":"IDF","transportmode":"metro"}
