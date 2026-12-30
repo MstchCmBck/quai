@@ -59,7 +59,7 @@ func (b Board) String() string {
 	}
 
 	for _, line := range lines {
-		output.WriteString("\nLine:")
+		output.WriteString("\nLine ")
 		output.WriteString(line.Name)
 		output.WriteString(":\n")
 
