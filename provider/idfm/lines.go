@@ -41,6 +41,9 @@ func (p *provider) warmupLines(ctx context.Context) error {
 			"referentiel-des-lignes",
 			"exports",
 			"json")
+		if err != nil {
+			return nil
+		}
 
 		p.lines, err = fetchDataset[lineJSON](ctx, p.client, requesturl)
 		if err != nil {
