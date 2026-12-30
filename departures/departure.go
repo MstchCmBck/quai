@@ -18,10 +18,10 @@ type Departure struct {
 type DepartureStatus int
 
 const (
-	OnTime DepartureStatus = iota
+	UnknownStatus DepartureStatus = iota
+	OnTime
 	Delayed
 	Canceled
-	UnknownStatus
 )
 
 // Formats a single departure's destination, platform, rolling-stock info,

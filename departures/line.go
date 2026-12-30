@@ -14,13 +14,13 @@ type Line struct {
 type VehicleType int
 
 const (
-	Metro VehicleType = iota
+	UnknownVehicleType VehicleType = iota
+	Metro
 	Train
 	LongTrain
 	ShortTrain
 	Bus
 	Tram
-	UnknownVehicleType
 )
 
 var vehiculeTypeName = map[VehicleType]string{
