@@ -64,7 +64,7 @@ func (p *provider) findLine(ref string) (departures.Line, bool) {
 		switch l.TransportMode {
 		case "tram":
 			vtype = departures.Tram
-		case "train":
+		case "rail":
 			vtype = departures.Train
 		case "bus":
 			vtype = departures.Bus
