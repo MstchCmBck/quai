@@ -8,8 +8,8 @@ import (
 	"github.com/MstchCmBck/quai/departures"
 )
 
-// datasetRecord mirrors the fields used from the IDFM JSON export.
-type stationJSON struct {
+// arretJSON mirrors the fields used from the IDFM arrets JSON export.
+type arretJSON struct {
 	StopPointRef string `json:"arrid"`
 	Name         string `json:"arrname"`
 	Type         string `json:"arrtype"`
@@ -17,23 +17,36 @@ type stationJSON struct {
 	StopAreaRef  string `json:"zdaid"`
 }
 
-// warmupStations initializes the station cache and populates the in-memory database.
-// It first attempts to load existing data from the local cache
-// and falls back to fetching fresh data via ctx when the cache is empty.
-func (p *provider) warmupStations(ctx context.Context) error {
-	stationCache := cache.New[stationJSON](p.dir)
+// filterUsableArrets rejects legacy derived station records, which decode with
+// empty arrid and zdaid fields, and rows that cannot identify a stop area.
+func filterUsableArrets(arrets []arretJSON) []arretJSON {
+	usable := make([]arretJSON, 0, len(arrets))
+	for _, arret := range arrets {
+		if arret.StopPointRef != "" && arret.StopAreaRef != "" {
+			usable = append(usable, arret)
+		}
+	}
+	return usable
+}
 
-	// Try to retrieve []stationJSON from stations.json file first
-	stations, err := stationCache.Load("stations")
+// warmupStations loads the raw arrets dataset into the in-memory station
+// referential, using the stations.json cache first and fetching fresh data via
+// ctx when no usable cached rows remain.
+func (p *provider) warmupStations(ctx context.Context) error {
+	stationCache := cache.New[arretJSON](p.dir)
+
+	// Try to retrieve []arretJSON from stations.json file first.
+	arrets, err := stationCache.Load("stations")
 	if err != nil {
 		return err
 	}
-	if len(stations) != 0 {
-		p.stations = stations
-		return err
+	arrets = filterUsableArrets(arrets)
+	if len(arrets) != 0 {
+		p.arrets = arrets
+		return nil
 	}
 
-	// Otherwise, we recreate stations.json
+	// Otherwise, we recreate stations.json from the raw arrets dataset.
 	requesturl, err := url.JoinPath(
 		"https://data.iledefrance-mobilites.fr/api/explore/v2.1/",
 		"catalog/datasets",
@@ -44,7 +57,7 @@ func (p *provider) warmupStations(ctx context.Context) error {
 		return err
 	}
 
-	p.stations, err = fetchDataset[stationJSON](
+	fetchedArrets, err := fetchDataset[arretJSON](
 		ctx,
 		p.client,
 		requesturl)
@@ -52,19 +65,20 @@ func (p *provider) warmupStations(ctx context.Context) error {
 		return err
 	}
 
-	return stationCache.Save(p.stations, "stations")
+	p.arrets = filterUsableArrets(fetchedArrets)
+	return stationCache.Save(fetchedArrets, "stations")
 }
 
-// Searches database for an exact match on Name and returns
+// findStation looks up name in the in-memory station referential and returns
 // the corresponding station.
 // The boolean return value reports whether a matching station was found.
 func (p *provider) findStation(name string) (departures.Station, bool) {
-	for _, s := range p.stations {
-		if s.Name == name {
+	for _, arret := range p.arrets {
+		if arret.Name == name {
 			return departures.Station{
-				ID:   s.StopAreaRef,
+				ID:   arret.StopAreaRef,
 				Name: name,
-				Town: s.Town,
+				Town: arret.Town,
 			}, true
 		}
 	}

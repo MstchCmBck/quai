@@ -1,11 +1,46 @@
 package idfm
 
 import (
+	"context"
 	"encoding/json/v2"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/MstchCmBck/quai/departures"
 )
+
+func TestStopMonitoringUnknownLineRefFallback(t *testing.T) {
+	p := newCharacterizationProvider(t)
+	p.lines = characterizationLineRecords()
+	body := strings.Replace(
+		characterizationPrimStopMonitoringBody,
+		"STIF:Line::line-1:",
+		"STIF:Line::missing:",
+		1,
+	)
+	requestCount := 0
+	swapHTTPClientForTest(p, characterizationRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		requestCount++
+		return characterizationHTTPResponse(http.StatusOK, body), nil
+	}))
+
+	got, err := p.stopMonitoring(context.Background(), "STIF:StopArea:SP:42587:")
+	if err != nil {
+		t.Fatalf("stopMonitoring() error = %v", err)
+	}
+	if requestCount != 1 {
+		t.Errorf("request count = %d, want 1", requestCount)
+	}
+	if len(got) != 1 {
+		t.Fatalf("len(stopMonitoring()) = %d, want 1", len(got))
+	}
+	want := departures.Line{ID: "missing", Name: "unknown", Mode: "unknown"}
+	if got[0].Line != want {
+		t.Errorf("departure line = %#v, want unknown fallback %#v", got[0].Line, want)
+	}
+}
 
 func TestParseTime(t *testing.T) {
 	tests := []struct {

@@ -182,7 +182,7 @@ func (p *provider) stopMonitoring(ctx context.Context, stopAreaRef string) ([]de
 		line, isFound := p.findLine(lineRef)
 		if !isFound {
 			line = departures.Line{
-				ID:   lineRef,
+				ID:   unwrapLineRef(lineRef),
 				Name: "unknown",
 				Mode: "unknown",
 			}

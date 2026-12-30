@@ -79,25 +79,22 @@ func TestFindStationLoadsReferentialsLazily(t *testing.T) {
 	p := newTestProvider(t)
 	writeStationCacheForTest(t, p.dir, characterizationStationsCacheFixture)
 	writeLineCacheForTest(t, p.dir, characterizationBoardLinesCacheFixture)
+	requestCount := 0
+	failHTTPRequestsForTest(p, &requestCount)
 
 	got, err := p.FindStation(context.Background(), "Central")
 	if err != nil {
 		t.Fatalf("FindStation() error = %v", err)
 	}
-	want := departures.Station{
-		ID:   "42587",
-		Name: "Central",
-		Town: "Paris",
-		Lines: []departures.Line{
-			{ID: "line-1", Name: "IDF Line 1", Mode: "metro"},
-			{ID: "line-2", Name: "IDF Line 2", Mode: "bus"},
-		},
-	}
+	want := departures.Station{ID: "42587", Name: "Central", Town: "Paris"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("FindStation() = %#v, want %#v", got, want)
 	}
 	if !p.warm {
 		t.Error("warm = false after FindStation(), want true")
+	}
+	if requestCount != 0 {
+		t.Errorf("request count = %d, want 0", requestCount)
 	}
 }
 
@@ -118,9 +115,8 @@ func TestFindStationNotFound(t *testing.T) {
 
 func TestWarmupRetriesAfterErrorAndMemoisesSuccess(t *testing.T) {
 	const (
-		arretsPath    = "/api/explore/v2.1/catalog/datasets/arrets/exports/json"
-		lineStopsPath = "/api/explore/v2.1/catalog/datasets/perimetre-des-donnees-temps-reel-disponibles-sur-la-plateforme-dechanges-stif/exports/json"
-		linesPath     = "/api/explore/v2.1/catalog/datasets/referentiel-des-lignes/exports/json"
+		arretsPath = characterizationArretsPath
+		linesPath  = characterizationLinesPath
 	)
 	p := newTestProvider(t)
 	var requestPaths []string
@@ -131,8 +127,6 @@ func TestWarmupRetriesAfterErrorAndMemoisesSuccess(t *testing.T) {
 		switch r.URL.Path {
 		case arretsPath:
 			body = characterizationArretsFixture
-		case lineStopsPath:
-			body = characterizationLineStopsFixture
 		case linesPath:
 			if failLines {
 				return characterizationHTTPResponse(http.StatusInternalServerError, characterizationLinesFixture), nil
@@ -162,7 +156,7 @@ func TestWarmupRetriesAfterErrorAndMemoisesSuccess(t *testing.T) {
 	if err := p.Warmup(context.Background()); err != nil {
 		t.Fatalf("third Warmup() error = %v", err)
 	}
-	wantRequestPaths := []string{arretsPath, lineStopsPath, linesPath, linesPath}
+	wantRequestPaths := []string{arretsPath, linesPath, linesPath}
 	if !reflect.DeepEqual(requestPaths, wantRequestPaths) {
 		t.Errorf("request paths = %#v, want %#v", requestPaths, wantRequestPaths)
 	}
