@@ -53,7 +53,9 @@ func (c *Cache[T]) Save(content []T, name string) error {
 		return err
 	}
 	tmpPath := tmp.Name()
-	defer os.Remove(tmpPath)
+	defer func() {
+		_ = os.Remove(tmpPath)
+	}()
 
 	if err := tmp.Chmod(0o600); err != nil {
 		if closeErr := tmp.Close(); closeErr != nil {

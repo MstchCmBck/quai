@@ -129,9 +129,11 @@ func (p *provider) stopMonitoring(ctx context.Context, stopAreaRef string) ([]de
 	if err != nil {
 		return nil, err
 	}
-	defer response.Body.Close()
+	defer func() {
+		_ = response.Body.Close()
+	}()
 	if response.StatusCode != http.StatusOK {
-		return nil, errors.New("Get request on endpoint StopMonitoring fails")
+		return nil, errors.New("get request on endpoint StopMonitoring fails")
 	}
 
 	var delivery stopMonitoringResponse
@@ -247,10 +249,12 @@ func fetchDataset[T any](ctx context.Context, client *http.Client, url string) (
 	if err != nil {
 		return nil, err
 	}
-	defer response.Body.Close()
+	defer func() {
+		_ = response.Body.Close()
+	}()
 
 	if response.StatusCode != http.StatusOK {
-		err := fmt.Errorf("Unexpected HTTP status: %d", response.StatusCode)
+		err := fmt.Errorf("unexpected HTTP status: %d", response.StatusCode)
 		return nil, err
 	}
 
