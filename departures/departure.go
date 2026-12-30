@@ -6,28 +6,13 @@ import (
 	"time"
 )
 
-// Line is a route served by a station. ID is opaque and provider-native:
-// comparable only within one provider.
-type Line struct {
-	ID          string
-	Name        string
-	VehicleType VehicleType
-}
-
-func (l Line) String() string {
-	return fmt.Sprint("%s line %s", l.VehicleType, " line ", l.Name)
-}
-
-// Station is a place where departures are monitored. ID is opaque and
-// provider-native.
-type Station struct {
-	ID   string
-	Name string
-	Town string
-}
-
-func (s Station) String() string {
-	return s.Name
+// Departure is one scheduled/expected vehicle call at a station.
+type Departure struct {
+	Line                                       Line
+	Status                                     DepartureStatus
+	Destination, Platform                      string
+	AimedArrivalTime, AimedDepartureTime       time.Time
+	ExpectedArrivalTime, ExpectedDepartureTime time.Time
 }
 
 type DepartureStatus int
@@ -38,36 +23,6 @@ const (
 	Canceled
 	UnknownStatus
 )
-
-type VehicleType int
-
-const (
-	Metro VehicleType = iota
-	Train
-	LongTrain
-	ShortTrain
-	Bus
-	Tram
-	UnknownVehicleType
-)
-
-var vehiculeTypeName = map[VehicleType]string{
-	Metro:      "🚇",
-	Train:      "🚆",
-	LongTrain:  "🚄",
-	ShortTrain: "🚈",
-	Bus:        "🚌",
-	Tram:       "🚊",
-}
-
-// Departure is one scheduled/expected vehicle call at a station.
-type Departure struct {
-	Line                                       Line
-	Status                                     DepartureStatus
-	Destination, Platform                      string
-	AimedArrivalTime, AimedDepartureTime       time.Time
-	ExpectedArrivalTime, ExpectedDepartureTime time.Time
-}
 
 // Formats a single departure's destination, platform, rolling-stock info,
 // scheduled/expected times, and status as a single line.
