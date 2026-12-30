@@ -3,9 +3,6 @@ package departures
 import "testing"
 
 func TestLineString(t *testing.T) {
-	// These expectations characterize the current buggy fmt.Sprint call, which
-	// prints its format string literally instead of formatting the operands.
-	// TODO: Line.String should return "<type> line <name>".
 	tests := []struct {
 		name  string
 		value Line
@@ -14,12 +11,12 @@ func TestLineString(t *testing.T) {
 		{
 			name:  "populated",
 			value: Line{ID: "line-1", Name: "Line 1", VehicleType: Metro},
-			want:  "%s line %s0 line Line 1",
+			want:  "Line 1",
 		},
 		{
 			name:  "zero value",
 			value: Line{},
-			want:  "%s line %s0 line ",
+			want:  "",
 		},
 	}
 

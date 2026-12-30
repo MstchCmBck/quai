@@ -25,6 +25,30 @@ func TestFormatTime(t *testing.T) {
 	})
 }
 
+func TestFormatDuration(t *testing.T) {
+	tests := []struct {
+		name string
+		d    time.Duration
+		want string
+	}{
+		{name: "zero", d: 0, want: "00:00"},
+		{name: "sub-minute", d: 45 * time.Second, want: "00:45"},
+		{name: "minutes", d: 2*time.Minute + 30*time.Second, want: "02:30"},
+		{name: "one hour", d: time.Hour + 5*time.Minute, want: "01:05:00"},
+		{name: "over an hour", d: 71 * time.Minute, want: "01:11:00"},
+		{name: "negative", d: -90 * time.Second, want: "-01:30"},
+		{name: "negative over an hour", d: -time.Hour - 5*time.Minute, want: "-01:05:00"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := formatDuration(tt.d); got != tt.want {
+				t.Errorf("formatDuration(%v) = %q, want %q", tt.d, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestDepartureStringMissingTimes(t *testing.T) {
 	got := (Departure{}).String()
 	if !strings.Contains(got, "--:--:--") {
@@ -39,7 +63,7 @@ func TestDepartureStringCharacterizationZeroTimes(t *testing.T) {
 		Platform:    "4",
 		Status:      UnknownStatus,
 	}).String()
-	want := "--:--:-- ✅ - 🚉 4 - 🚆"
+	want := "--:--:-- ❔ - 🚉 4 - 🚆"
 	if got != want {
 		t.Errorf("departure.String() = %q, want %q", got, want)
 	}
@@ -80,7 +104,7 @@ func TestDepartureStringCompactFormat(t *testing.T) {
 				AimedArrivalTime:    aimedArrival,
 				ExpectedArrivalTime: aimedArrival.Add(2*time.Minute + 30*time.Second),
 			},
-			want: "09:02:30 (02:30 🕙) ",
+			want: "09:02:30 (02:30 🕙)",
 		},
 		{
 			name: "canceled with platform and known vehicle",
@@ -90,7 +114,7 @@ func TestDepartureStringCompactFormat(t *testing.T) {
 				Platform:            "2",
 				ExpectedArrivalTime: aimedArrival.Add(5 * time.Minute),
 			},
-			want: "09:05:00Canceled ❌ - 🚉 2 - 🚆",
+			want: "09:05:00 Canceled ❌ - 🚉 2 - 🚆",
 		},
 		{
 			name: "unknown status without platform or known vehicle",
@@ -99,7 +123,7 @@ func TestDepartureStringCompactFormat(t *testing.T) {
 				Status:              UnknownStatus,
 				ExpectedArrivalTime: aimedArrival.Add(10 * time.Minute),
 			},
-			want: "09:10:00 ✅",
+			want: "09:10:00 ❔",
 		},
 	}
 

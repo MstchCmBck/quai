@@ -8,7 +8,7 @@ type Line struct {
 	VehicleType VehicleType
 }
 
-// VehicleType represent a vehicule type
+// VehicleType is the transport mode of a line.
 type VehicleType int
 
 const (
@@ -21,7 +21,7 @@ const (
 	Tram
 )
 
-var vehiculeTypeName = map[VehicleType]string{
+var vehicleTypeName = map[VehicleType]string{
 	Metro:      "🚇",
 	Train:      "🚆",
 	LongTrain:  "🚄",
@@ -30,7 +30,7 @@ var vehiculeTypeName = map[VehicleType]string{
 	Tram:       "🚊",
 }
 
-// String print the Line
+// String returns the display name of the line.
 func (l Line) String() string {
 	return l.Name
 }

@@ -38,11 +38,11 @@ type lineDepartures struct {
 	destinations []*destDepartures
 }
 
-// String formats all departures for the station grouped by line. Station lines
-// are printed first in station order, then lines present only in Departures in
-// first-appearance order. Including the latter preserves departures for line
-// refs that station resolution dropped because they were absent from the line
-// database.
+// String formats all departures for the station, grouped by line in
+// first-appearance order and then by destination. Each destination is printed
+// once, followed by its departures sorted by expected arrival time. Lines
+// without returned departures are omitted, so departures for line refs that
+// station resolution dropped are still shown.
 func (b Board) String() string {
 	var out strings.Builder
 	fmt.Fprintf(&out, "Next departures from station %s:\n", b.Station)

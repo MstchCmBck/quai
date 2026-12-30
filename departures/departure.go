@@ -24,8 +24,8 @@ const (
 	Canceled
 )
 
-// Formats a single departure's destination, platform, rolling-stock info,
-// scheduled/expected times, and status as a single line.
+// String formats the expected arrival time, status, delay, platform and
+// vehicle type of one departure as a single compact row.
 func (d Departure) String() string {
 	var b strings.Builder
 
@@ -37,8 +37,7 @@ func (d Departure) String() string {
 		b.WriteString(" (")
 		delay := d.ExpectedArrivalTime.Sub(d.AimedArrivalTime)
 		b.WriteString(formatDuration(delay))
-		b.WriteString(" 🕙")
-		b.WriteString(") ")
+		b.WriteString(" 🕙)")
 	case Canceled:
 		b.WriteString(" Canceled ❌")
 	}
@@ -49,9 +48,9 @@ func (d Departure) String() string {
 		b.WriteString(d.Platform)
 	}
 
-	if d.Line.VehicleType != UnknownVehicleType {
+	if name, ok := vehicleTypeName[d.Line.VehicleType]; ok {
 		b.WriteString(" - ")
-		b.WriteString(vehiculeTypeName[d.Line.VehicleType])
+		b.WriteString(name)
 	}
 
 	return b.String()
@@ -65,7 +64,8 @@ func formatTime(t time.Time) string {
 	return t.Local().Format(time.TimeOnly)
 }
 
-// Formats a timestamp in local time as HH:MM:SS, or a placeholder when absent.
+// formatDuration formats d as MM:SS, or as HH:MM:SS once it is at least an
+// hour long, prefixed with "-" when negative.
 func formatDuration(d time.Duration) string {
 	neg := d < 0
 	if neg {

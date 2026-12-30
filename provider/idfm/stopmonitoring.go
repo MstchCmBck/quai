@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/MstchCmBck/quai/departures"
@@ -87,6 +88,12 @@ type stopAssignment struct {
 // SIRI reference value.
 type reference struct {
 	Value string `json:"value"`
+}
+
+// normalizeArrivalStatus folds the casing and spacing differences of the PRIM
+// ArrivalStatus values ("onTime", "OnTime", "On Time") into one comparable key.
+func normalizeArrivalStatus(s string) string {
+	return strings.ToLower(strings.ReplaceAll(strings.TrimSpace(s), " ", ""))
 }
 
 // stopMonitoring retrieves the []Departure from a GET REST request.
@@ -197,8 +204,8 @@ func (p *provider) stopMonitoring(ctx context.Context, stopAreaRef string) ([]de
 		}
 
 		var status departures.DepartureStatus
-		switch v.MonitoredVehicleJourney.MonitoredCall.ArrivalStatus {
-		case "onTime":
+		switch normalizeArrivalStatus(v.MonitoredVehicleJourney.MonitoredCall.ArrivalStatus) {
+		case "ontime":
 			status = departures.OnTime
 		case "delayed":
 			status = departures.Delayed

@@ -146,21 +146,21 @@ func TestFindLine(t *testing.T) {
 			want:      departures.Line{ID: "line-3", Name: "🚊Tram 🟠T3a", VehicleType: departures.Tram},
 			wantFound: true,
 		},
-		// Characterization: resolveName treats "rail" as a train, but findLine
-		// only assigns Train to "train", leaving rail lines with UnknownVehicleType.
+		// The IDFM referential spells mainline rail as "rail".
 		{
-			name:      "rail line keeps unknown vehicle type",
+			name:      "rail line maps to a train",
 			database:  database,
 			id:        "line-4",
-			want:      departures.Line{ID: "line-4", Name: "🚆RER/Transilien 🔴A", VehicleType: departures.UnknownVehicleType},
+			want:      departures.Line{ID: "line-4", Name: "🚆RER/Transilien 🔴A", VehicleType: departures.Train},
 			wantFound: true,
 		},
-		// The inverse asymmetry leaves train names on the Network + Name branch.
+		// Only the dataset's "rail" spelling maps to Train, so the legacy
+		// "train" value keeps the Network + Name label and an unknown type.
 		{
-			name:      "train line uses default name",
+			name:      "legacy train mode is unmapped",
 			database:  database,
 			id:        "line-5",
-			want:      departures.Line{ID: "line-5", Name: "IDF A", VehicleType: departures.Train},
+			want:      departures.Line{ID: "line-5", Name: "IDF A", VehicleType: departures.UnknownVehicleType},
 			wantFound: true,
 		},
 		{

@@ -210,14 +210,14 @@ func TestStopMonitoringCharacterizationWireFormat(t *testing.T) {
 		t.Errorf("Accept header = %q, want application/json", got)
 	}
 
-	// Characterization: metro names are prettified without Network. The
-	// fixture's mixed-case "OnTime" misses the lowercase-only status switch,
-	// and MI09 is ignored because only longTrain/shortTrain alter VehicleType.
+	// Characterization: metro names are prettified without Network, the
+	// status switch accepts the fixture's mixed-case "OnTime", and MI09 is
+	// ignored because only longTrain/shortTrain alter VehicleType.
 	want := []departures.Departure{{
 		Line:                  departures.Line{ID: "line-1", Name: "🚇Metro Line 1", VehicleType: departures.Metro},
 		Destination:           "Melun",
 		Platform:              "4",
-		Status:                departures.UnknownStatus,
+		Status:                departures.OnTime,
 		AimedArrivalTime:      time.Date(2026, time.March, 4, 9, 0, 0, 0, time.UTC),
 		AimedDepartureTime:    time.Date(2026, time.March, 4, 9, 1, 0, 0, time.UTC),
 		ExpectedArrivalTime:   time.Date(2026, time.March, 4, 9, 2, 0, 0, time.UTC),
@@ -543,15 +543,15 @@ func TestDeparturesCharacterizationGoldenBoard(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Fetch() error = %v", err)
 	}
-	// "On Time" also misses the case-sensitive status switch, while MI09
-	// leaves the prettified metro line's VehicleType unchanged.
+	// The spaced spelling "On Time" also maps to OnTime, while MI09 leaves
+	// the prettified metro line's VehicleType unchanged.
 	want := departures.Board{
 		Station: departures.Station{ID: "42587", Name: "Central", Town: "Paris"},
 		Departures: []departures.Departure{{
 			Line:                  departures.Line{ID: "line-1", Name: "🚇Metro Line 1", VehicleType: departures.Metro},
 			Destination:           "Melun",
 			Platform:              "4",
-			Status:                departures.UnknownStatus,
+			Status:                departures.OnTime,
 			AimedArrivalTime:      aimedArrival,
 			AimedDepartureTime:    aimedDeparture,
 			ExpectedArrivalTime:   expectedArrival,

@@ -250,7 +250,7 @@ func TestDeparturesRunEWithKeylessProvider(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunE() error = %v", err)
 	}
-	want := "Next departures from station Central:\n\nLine :\n  🏫 Test Destination ➡️\n    --:--:-- ✅ - 🚇\n"
+	want := "Next departures from station Central:\n\nLine :\n  🏫 Test Destination ➡️\n    --:--:-- ❔\n"
 	if stdout != want {
 		t.Errorf("RunE() stdout = %q, want %q", stdout, want)
 	}
