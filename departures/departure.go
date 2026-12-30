@@ -40,7 +40,7 @@ func (d Departure) String() string {
 		b.WriteString(" 🕙")
 		b.WriteString(") ")
 	case Canceled:
-		b.WriteString("Canceled ❌")
+		b.WriteString(" Canceled ❌")
 	}
 
 	if len(d.Platform) > 0 {
