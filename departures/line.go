@@ -1,7 +1,5 @@
 package departures
 
-import "fmt"
-
 // Line is a route served by a station. ID is opaque and provider-native:
 // comparable only within one provider.
 type Line struct {
@@ -34,5 +32,5 @@ var vehiculeTypeName = map[VehicleType]string{
 
 // String print the Line
 func (l Line) String() string {
-	return fmt.Sprint("%s line %s", l.VehicleType, " line ", l.Name)
+	return l.Name
 }
