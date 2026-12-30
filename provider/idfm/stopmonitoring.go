@@ -179,10 +179,13 @@ func (p *provider) stopMonitoring(ctx context.Context, stopAreaRef string) ([]de
 		}
 
 		lineRef := v.MonitoredVehicleJourney.LineRef.Value
-		line := departures.Line{
-			ID:   lineRef,
-			Name: "",
-			Mode: "",
+		line, isFound := p.findLine(lineRef)
+		if !isFound {
+			line = departures.Line{
+				ID:   lineRef,
+				Name: "unknown",
+				Mode: "unknown",
+			}
 		}
 
 		d := departures.Departure{
