@@ -78,8 +78,6 @@ func (d Departure) String() string {
 	case OnTime, UnknownStatus:
 		b.WriteString(formatTime(d.ExpectedArrivalTime))
 		b.WriteString(" ✅")
-		b.WriteString(formatTime(d.ExpectedDepartureTime))
-		b.WriteString(" ✅")
 	case Delayed:
 		b.WriteString(formatTime(d.ExpectedArrivalTime))
 		delay := d.ExpectedArrivalTime.Sub(d.AimedArrivalTime)

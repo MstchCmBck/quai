@@ -140,6 +140,26 @@ func (p *provider) stopMonitoring(ctx context.Context, stopAreaRef string) ([]de
 
 	var departs []departures.Departure
 	for _, v := range visits {
+		lineRef := v.MonitoredVehicleJourney.LineRef.Value
+		line, isFound := p.findLine(lineRef)
+		if !isFound {
+			line = departures.Line{
+				ID:          unwrapLineRef(lineRef),
+				Name:        "unknown",
+				VehicleType: departures.UnknownVehicleType,
+			}
+		}
+
+		if len(v.MonitoredVehicleJourney.VehicleFeatureRef) > 0 {
+			feature := v.MonitoredVehicleJourney.VehicleFeatureRef[0]
+			switch feature {
+			case "longTrain":
+				line.VehicleType = departures.LongTrain
+			case "shortTrain":
+				line.VehicleType = departures.ShortTrain
+			}
+		}
+
 		aimedArrivalTime, err := parseTime(
 			v.MonitoredVehicleJourney.MonitoredCall.AimedArrivalTime)
 		if err != nil {
@@ -171,24 +191,9 @@ func (p *provider) stopMonitoring(ctx context.Context, stopAreaRef string) ([]de
 			destinationName = "unknown"
 		}
 
-		lineRef := v.MonitoredVehicleJourney.LineRef.Value
-		line, isFound := p.findLine(lineRef)
-		if !isFound {
-			line = departures.Line{
-				ID:          unwrapLineRef(lineRef),
-				Name:        "unknown",
-				VehicleType: departures.UnknownVehicleType,
-			}
-		}
-
-		if len(v.MonitoredVehicleJourney.VehicleFeatureRef) > 0 {
-			feature := v.MonitoredVehicleJourney.VehicleFeatureRef[0]
-			switch feature {
-			case "longTrain":
-				line.VehicleType = departures.LongTrain
-			case "shortTrain":
-				line.VehicleType = departures.ShortTrain
-			}
+		// For BUS, IDFM PRIM doesn't provide the expected arrival time
+		if line.VehicleType == departures.Bus {
+			expectedArrivalTime = expectedDepartureTime
 		}
 
 		var status departures.DepartureStatus
