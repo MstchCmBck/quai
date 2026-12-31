@@ -21,17 +21,20 @@ type lineJSON struct {
 	Status        string `json:"status"`
 }
 
-func (p *provider) warmupLines(ctx context.Context) error {
+// warmupLines loads the line referential from the cache or fetches it via ctx.
+// It returns fetched rows for the caller to commit, or nil when the existing
+// cache was usable.
+func (p *provider) warmupLines(ctx context.Context) ([]lineJSON, error) {
 	c := cache.New[lineJSON](p.dir)
 
 	var err error
 	p.lines, err = c.Load("lines")
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	if len(p.lines) != 0 {
-		return nil
+		return nil, nil
 	}
 
 	if len(p.lines) == 0 {
@@ -42,21 +45,18 @@ func (p *provider) warmupLines(ctx context.Context) error {
 			"exports",
 			"json")
 		if err != nil {
-			return nil
+			return nil, nil
 		}
 
 		p.lines, err = fetchDataset[lineJSON](ctx, p.client, requesturl)
 		if err != nil {
-			return err
+			return nil, err
 		}
 
-		err = c.Save(p.lines, "lines")
-		if err != nil {
-			return err
-		}
+		return p.lines, nil
 	}
 
-	return nil
+	return nil, nil
 }
 
 // findLine returns the line with the given ID.

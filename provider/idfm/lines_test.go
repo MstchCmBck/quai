@@ -209,8 +209,12 @@ func TestWarmupLinesFromCache(t *testing.T) {
 	requestCount := 0
 	failHTTPRequestsForTest(p, &requestCount)
 
-	if err := p.warmupLines(context.Background()); err != nil {
+	pending, err := p.warmupLines(context.Background())
+	if err != nil {
 		t.Fatalf("warmupLines() error = %v", err)
+	}
+	if pending != nil {
+		t.Errorf("warmupLines() pending = %#v, want nil for usable cache", pending)
 	}
 	want := []lineJSON{{
 		ID: "line-1", Name: "Line 1", Network: "IDF", TransportMode: "metro",
@@ -229,9 +233,12 @@ func TestWarmupLinesRejectsMalformedCache(t *testing.T) {
 	requestCount := 0
 	failHTTPRequestsForTest(p, &requestCount)
 
-	err := p.warmupLines(context.Background())
+	pending, err := p.warmupLines(context.Background())
 	if err == nil {
 		t.Fatal("warmupLines() error = nil, want malformed cache error")
+	}
+	if pending != nil {
+		t.Errorf("warmupLines() pending = %#v, want nil on error", pending)
 	}
 	wantErr := `unexpected EOF within "/0/id_line"`
 	if !strings.Contains(err.Error(), wantErr) {
