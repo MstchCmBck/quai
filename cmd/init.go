@@ -44,15 +44,15 @@ var initCmd = &cobra.Command{
 		if err != nil {
 			return fmt.Errorf("failed to resolve config path: %w", err)
 		}
+
+		if err := warmup.Warmup(cmd.Context()); err != nil {
+			return err
+		}
 		if err := config.NewWithStore(store).SetApi(provider, apiKey); err != nil {
 			return fmt.Errorf("failed to store API key: %w", err)
 		}
 
 		fmt.Fprintf(cmd.OutOrStdout(), "Successfully initialized quai! Configuration saved to %s\n", configPath)
-
-		if err := warmup.Warmup(cmd.Context()); err != nil {
-			return err
-		}
 		fmt.Fprintf(cmd.OutOrStdout(), "Station referential cached\n")
 		fmt.Fprintf(cmd.OutOrStdout(), "Line referential cached\n")
 

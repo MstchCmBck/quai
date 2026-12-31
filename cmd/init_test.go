@@ -156,6 +156,25 @@ func TestInitRunERejectsProviderWithoutWarmupWithoutWritingConfig(t *testing.T) 
 	assertInitConfigNotWritten(t, home)
 }
 
+func TestInitRunEWarmupFailureDoesNotWriteConfig(t *testing.T) {
+	home := setupInitRunETest(t)
+	name, p := registerInitWarmupTestProvider()
+	wantErr := errors.New("warmup failed")
+	p.warmupErr = wantErr
+
+	stdout, _, err := executeInitRunEForTest(t, name, "--api-key", "test-api-key")
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("RunE() error = %v, want %v", err, wantErr)
+	}
+	if p.warmupCalls != 1 {
+		t.Errorf("Warmup() calls = %d, want 1", p.warmupCalls)
+	}
+	if stdout != "" {
+		t.Errorf("RunE() stdout = %q, want empty", stdout)
+	}
+	assertInitConfigNotWritten(t, home)
+}
+
 func TestInitRunEPreservesOtherProviderKeys(t *testing.T) {
 	setupInitRunETest(t)
 	firstName, first := registerInitWarmupTestProvider()
@@ -203,11 +222,12 @@ func (*initTestProvider) Departures(context.Context, departures.Station) ([]depa
 type initWarmupTestProvider struct {
 	initTestProvider
 	warmupCalls int
+	warmupErr   error
 }
 
 func (p *initWarmupTestProvider) Warmup(context.Context) error {
 	p.warmupCalls++
-	return nil
+	return p.warmupErr
 }
 
 func registerInitWarmupTestProvider() (string, *initWarmupTestProvider) {
