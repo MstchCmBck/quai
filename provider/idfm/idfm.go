@@ -67,7 +67,10 @@ func (p *provider) ensureReferentials(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	lines, linesErr := p.warmupLines(ctx)
+	lines, err := p.warmupLines(ctx)
+	if err != nil {
+		return err
+	}
 
 	entries := make([]cache.Entry, 0, 2)
 	if stations != nil {
@@ -77,14 +80,9 @@ func (p *provider) ensureReferentials(ctx context.Context) error {
 		entries = append(entries, cache.Entry{Name: "lines", Content: lines})
 	}
 	if len(entries) != 0 {
-		// Commit fetched stations even when lines fail, preserving the previous
-		// write order; a retry carries them into the generation with lines.
 		if err := cache.Commit(p.dir, entries...); err != nil {
 			return err
 		}
-	}
-	if linesErr != nil {
-		return linesErr
 	}
 	p.warm = true
 	return nil

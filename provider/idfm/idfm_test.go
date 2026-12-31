@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -158,13 +159,14 @@ func TestWarmupRetriesAfterErrorAndMemoisesSuccess(t *testing.T) {
 	if err := p.Warmup(context.Background()); err != nil {
 		t.Fatalf("third Warmup() error = %v", err)
 	}
-	wantRequestPaths := []string{arretsPath, linesPath, linesPath}
+	// The failed cold warmup published no stations, so the retry fetches arrets again.
+	wantRequestPaths := []string{arretsPath, linesPath, arretsPath, linesPath}
 	if !reflect.DeepEqual(requestPaths, wantRequestPaths) {
 		t.Errorf("request paths = %#v, want %#v", requestPaths, wantRequestPaths)
 	}
 }
 
-func TestWarmupLineFailureKeepsStationsInOneGeneration(t *testing.T) {
+func TestWarmupLineFailurePublishesNothing(t *testing.T) {
 	p := newTestProvider(t)
 	failLines := true
 	var requestPaths []string
@@ -192,24 +194,16 @@ func TestWarmupLineFailureKeepsStationsInOneGeneration(t *testing.T) {
 	if p.warm {
 		t.Fatal("warm = true after failed Warmup(), want false")
 	}
-	failedGeneration := readCacheGenerationForTest(t, p.dir)
-	assertCacheDirectoryEntriesForTest(t, p.dir,
-		"index.json",
-		"stations."+failedGeneration+".json",
-	)
-	cachedStations, err := cache.New[arretJSON](p.dir).Load("stations")
+	entries, err := os.ReadDir(p.dir)
 	if err != nil {
-		t.Fatalf("load stations after line failure: %v", err)
+		t.Fatalf("read cache directory after line failure: %v", err)
 	}
-	if !reflect.DeepEqual(cachedStations, p.arrets) {
-		t.Errorf("stations after line failure = %#v, want %#v", cachedStations, p.arrets)
-	}
-	cachedLines, err := cache.New[lineJSON](p.dir).Load("lines")
-	if err != nil {
-		t.Fatalf("load lines after line failure: %v", err)
-	}
-	if cachedLines != nil {
-		t.Errorf("lines after line failure = %#v, want no lines entry", cachedLines)
+	if len(entries) != 0 {
+		names := make([]string, 0, len(entries))
+		for _, entry := range entries {
+			names = append(names, entry.Name())
+		}
+		t.Fatalf("cache directory after line failure contains %v, want no files", names)
 	}
 
 	failLines = false
@@ -225,21 +219,27 @@ func TestWarmupLineFailureKeepsStationsInOneGeneration(t *testing.T) {
 		"lines."+retryGeneration+".json",
 		"stations."+retryGeneration+".json",
 	)
-	cachedStations, err = cache.New[arretJSON](p.dir).Load("stations")
+	cachedStations, err := cache.New[arretJSON](p.dir).Load("stations")
 	if err != nil {
 		t.Fatalf("load stations after retry: %v", err)
 	}
 	if !reflect.DeepEqual(cachedStations, p.arrets) {
 		t.Errorf("stations after retry = %#v, want %#v", cachedStations, p.arrets)
 	}
-	cachedLines, err = cache.New[lineJSON](p.dir).Load("lines")
+	cachedLines, err := cache.New[lineJSON](p.dir).Load("lines")
 	if err != nil {
 		t.Fatalf("load lines after retry: %v", err)
 	}
 	if !reflect.DeepEqual(cachedLines, p.lines) {
 		t.Errorf("lines after retry = %#v, want %#v", cachedLines, p.lines)
 	}
-	wantRequestPaths := []string{characterizationArretsPath, characterizationLinesPath, characterizationLinesPath}
+	// The failed cold warmup published no stations, so the retry fetches arrets again.
+	wantRequestPaths := []string{
+		characterizationArretsPath,
+		characterizationLinesPath,
+		characterizationArretsPath,
+		characterizationLinesPath,
+	}
 	if !reflect.DeepEqual(requestPaths, wantRequestPaths) {
 		t.Errorf("request paths = %#v, want %#v", requestPaths, wantRequestPaths)
 	}

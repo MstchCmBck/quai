@@ -136,6 +136,84 @@ func TestCacheLoadEmptyAndMalformed(t *testing.T) {
 	}
 }
 
+func TestInvalidIndexLoadAndCommit(t *testing.T) {
+	tests := []struct {
+		name     string
+		contents string
+	}{
+		{name: "malformed JSON", contents: `{"generation":`},
+		{name: "missing generation", contents: `{}`},
+		{name: "empty generation", contents: `{"generation":""}`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := newLineStopCacheForTest(t)
+			original := []testRecord{{LineRef: "old", StopPointRef: "generation"}}
+			if err := Commit(c.dir, Entry{Name: "records", Content: original}); err != nil {
+				t.Fatalf("initial commit() error = %v", err)
+			}
+			generation := readGenerationForTest(t, c.dir)
+			dataPath := filepath.Join(c.dir, generationFileName("records", generation))
+			dataBefore, err := os.ReadFile(dataPath)
+			if err != nil {
+				t.Fatalf("read generation file before invalid index: %v", err)
+			}
+
+			indexPath := filepath.Join(c.dir, "index.json")
+			if err := os.WriteFile(indexPath, []byte(tt.contents), 0o600); err != nil {
+				t.Fatalf("write invalid index: %v", err)
+			}
+			indexBefore, err := os.ReadFile(indexPath)
+			if err != nil {
+				t.Fatalf("read invalid index before failed commit: %v", err)
+			}
+
+			if _, err := c.Load("records"); err == nil {
+				t.Fatal("load() error = nil, want invalid index error")
+			}
+			updated := []testRecord{{LineRef: "new", StopPointRef: "generation"}}
+			if err := Commit(c.dir, Entry{Name: "records", Content: updated}); err == nil {
+				t.Fatal("commit() error = nil, want invalid index error")
+			}
+
+			indexAfter, err := os.ReadFile(indexPath)
+			if err != nil {
+				t.Fatalf("read index after failed commit: %v", err)
+			}
+			if !bytes.Equal(indexAfter, indexBefore) {
+				t.Fatalf("index after failed commit = %q, want %q", indexAfter, indexBefore)
+			}
+			dataAfter, err := os.ReadFile(dataPath)
+			if err != nil {
+				t.Fatalf("read generation file after failed commit: %v", err)
+			}
+			if !bytes.Equal(dataAfter, dataBefore) {
+				t.Fatalf("generation file after failed commit = %q, want %q", dataAfter, dataBefore)
+			}
+			assertCacheDirectoryEntries(t, c.dir, "index.json", generationFileName("records", generation))
+		})
+	}
+}
+
+func TestLoadUnreadableIndexReturnsNil(t *testing.T) {
+	c := newLineStopCacheForTest(t)
+	if err := os.MkdirAll(c.dir, 0o700); err != nil {
+		t.Fatalf("create cache directory: %v", err)
+	}
+	if err := os.Mkdir(filepath.Join(c.dir, "index.json"), 0o700); err != nil {
+		t.Fatalf("create unreadable index: %v", err)
+	}
+
+	got, err := c.Load("records")
+	if err != nil {
+		t.Fatalf("load() error = %v, want nil for unreadable index", err)
+	}
+	if got != nil {
+		t.Fatalf("load() = %#v, want nil for unreadable index", got)
+	}
+}
+
 func TestCommitWritesGenerationAndIndex(t *testing.T) {
 	c := newLineStopCacheForTest(t)
 	if err := Commit(c.dir); err != nil {

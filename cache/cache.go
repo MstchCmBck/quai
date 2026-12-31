@@ -1,15 +1,16 @@
 // Package cache is a generic, provider-agnostic JSON file cache. It performs no HTTP and knows nothing about transit data.
 //
-// Commit publishes a group of files as one generation. Readers resolve through
-// index.json, which is renamed last, so they see either the previous or new
-// generation; failed commits remove partial files and leave the previous
-// generation intact. Save is the legacy single-file writer and does not provide
-// that consistency; callers needing a consistent group must use Commit. Once an
-// index exists, Load ignores legacy files written by Save.
+// Commit publishes a group of files as one generation by renaming index.json
+// last. Publication is all-or-nothing for the committed group: failed commits
+// remove partial files and leave the previous generation intact. Save is the
+// legacy single-file writer and does not provide that consistency; callers
+// needing a consistent group must use Commit. Once an index exists, Load
+// ignores legacy files written by Save.
 //
-// Commit assumes a single writer at a time. Cleanup after a swap is best-effort
-// and can remove files that a concurrent reader resolved through an older
-// generation.
+// Commit supports only one writer at a time. Readers that straddle a swap are
+// unsupported: Load reads the index and data separately, and cleanup after the
+// swap can remove files resolved through an older index. Separate Load calls
+// can observe different generations during a concurrent swap.
 package cache
 
 import (
@@ -125,13 +126,16 @@ func (c *Cache[T]) Save(content []T, name string) error {
 }
 
 // Commit writes entries (plus files carried forward from the current
-// generation) as one generation and publishes it by atomically replacing
-// dir/index.json. Files written by an earlier generation stay readable until
-// the swap, so a reader sees either the old or the new generation, never a
-// mix. On any error before the swap, the partial files are removed and the
-// previous generation remains fully intact. Stale generations and legacy
-// <name>.json files are removed best-effort after the swap. Commit with no
-// entries is a no-op.
+// generation) as one generation and publishes the group all-or-nothing by
+// atomically replacing dir/index.json. On any error before the swap, the
+// partial files are removed and the previous generation remains fully intact.
+// Stale generations and legacy <name>.json files are removed best-effort after
+// the swap. Commit with no entries is a no-op.
+//
+// Commit supports only one writer at a time. A reader that straddles the swap
+// is unsupported: Load reads the index and data separately, and cleanup after
+// the swap can remove files resolved through an older index. Separate Load
+// calls can observe different generations during a concurrent swap.
 func Commit(dir string, entries ...Entry) (retErr error) {
 	if len(entries) == 0 {
 		return nil
