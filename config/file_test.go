@@ -25,7 +25,9 @@ func TestFileStoreSaveAndLoad(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	store := NewFileStore(TOMLMarshaler{})
 	want := &Config{
-		APIKey: "test-api-key",
+		Providers: map[string]ProviderConfig{
+			"idfm": {APIKey: "test-api-key"},
+		},
 		Trips: []Trip{
 			{Alias: "morning work", StartStation: "Gare de Lyon", Direction: "Melun"},
 			{Alias: "Sunday visit", StartStation: "Châtelet - Les Halles", Direction: "Aéroport CDG 2"},
@@ -70,7 +72,7 @@ func TestFileStoreSaveReplacesSymlinkWithoutWritingTarget(t *testing.T) {
 		t.Fatalf("create config symlink: %v", err)
 	}
 
-	if err := store.Save(&Config{APIKey: "new"}); err != nil {
+	if err := store.Save(&Config{Providers: map[string]ProviderConfig{"idfm": {APIKey: "new"}}}); err != nil {
 		t.Fatalf("Save() error = %v", err)
 	}
 	contents, err := os.ReadFile(outside)
@@ -99,7 +101,7 @@ func TestFileStoreLoadMissingFileReturnsEmptyConfig(t *testing.T) {
 	if got == nil {
 		t.Fatal("Load() returned a nil config")
 	}
-	if got.APIKey != "" || len(got.Trips) != 0 {
+	if got.APIKey("idfm") != "" || len(got.Trips) != 0 {
 		t.Fatalf("Load() = %#v, want an empty config", got)
 	}
 }
@@ -148,7 +150,7 @@ func TestFileStoreSaveRestrictsExistingFilePermissions(t *testing.T) {
 		t.Fatalf("set existing file permissions: %v", err)
 	}
 
-	if err := store.Save(&Config{APIKey: "test-api-key"}); err != nil {
+	if err := store.Save(&Config{Providers: map[string]ProviderConfig{"idfm": {APIKey: "test-api-key"}}}); err != nil {
 		t.Fatalf("Save() error = %v", err)
 	}
 	assertPermissions(t, path, 0o600)

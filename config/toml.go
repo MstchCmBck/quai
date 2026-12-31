@@ -11,9 +11,14 @@ import (
 type TOMLMarshaler struct{}
 
 type tomlConfig struct {
-	APIKey   string     `toml:"api_key"`
-	Provider string     `toml:"provider,omitempty"`
-	Trips    []tomlTrip `toml:"trips"`
+	Provider     string                  `toml:"provider,omitempty"`
+	Providers    map[string]tomlProvider `toml:"providers,omitempty"`
+	Trips        []tomlTrip              `toml:"trips,omitempty"`
+	LegacyAPIKey string                  `toml:"api_key,omitempty"`
+}
+
+type tomlProvider struct {
+	APIKey string `toml:"api_key"`
 }
 
 type tomlTrip struct {
@@ -28,7 +33,13 @@ func (TOMLMarshaler) Marshal(cfg *Config) ([]byte, error) {
 		return nil, errors.New("config must not be nil")
 	}
 
-	tomlCfg := tomlConfig{APIKey: cfg.APIKey, Provider: cfg.Provider}
+	tomlCfg := tomlConfig{Provider: cfg.Provider}
+	if cfg.Providers != nil {
+		tomlCfg.Providers = make(map[string]tomlProvider, len(cfg.Providers))
+		for name, provider := range cfg.Providers {
+			tomlCfg.Providers[name] = tomlProvider(provider)
+		}
+	}
 	if cfg.Trips != nil {
 		tomlCfg.Trips = make([]tomlTrip, len(cfg.Trips))
 		for i, trip := range cfg.Trips {
@@ -51,11 +62,30 @@ func (TOMLMarshaler) Unmarshal(contents []byte) (*Config, error) {
 		return nil, fmt.Errorf("decode TOML config: %w", err)
 	}
 
-	cfg := &Config{APIKey: tomlCfg.APIKey, Provider: tomlCfg.Provider}
+	cfg := &Config{Provider: tomlCfg.Provider}
+	if tomlCfg.Providers != nil {
+		cfg.Providers = make(map[string]ProviderConfig, len(tomlCfg.Providers))
+		for name, provider := range tomlCfg.Providers {
+			cfg.Providers[name] = ProviderConfig(provider)
+		}
+	}
 	if tomlCfg.Trips != nil {
 		cfg.Trips = make([]Trip, len(tomlCfg.Trips))
 		for i, trip := range tomlCfg.Trips {
 			cfg.Trips[i] = Trip(trip)
+		}
+	}
+
+	if tomlCfg.LegacyAPIKey != "" {
+		provider := tomlCfg.Provider
+		if provider == "" {
+			provider = "idfm"
+		}
+		if _, ok := tomlCfg.Providers[provider]; !ok {
+			if cfg.Providers == nil {
+				cfg.Providers = make(map[string]ProviderConfig)
+			}
+			cfg.Providers[provider] = ProviderConfig{APIKey: tomlCfg.LegacyAPIKey}
 		}
 	}
 

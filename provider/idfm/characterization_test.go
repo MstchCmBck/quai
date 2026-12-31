@@ -245,7 +245,7 @@ func TestStopMonitoringCharacterizationErrorsAndDefaults(t *testing.T) {
 			name:     "non-200 response",
 			status:   http.StatusInternalServerError,
 			body:     characterizationPrimStopMonitoringBody,
-			wantErr:  "Get request on endpoint StopMonitoring fails",
+			wantErr:  "get request on endpoint StopMonitoring fails",
 			exactErr: true,
 		},
 		{
@@ -587,7 +587,7 @@ func TestDeparturesCharacterizationPropagatesStopMonitoringError(t *testing.T) {
 	if err == nil {
 		t.Fatal("Fetch() error = nil, want stop-monitoring failure")
 	}
-	if want := "Get request on endpoint StopMonitoring fails"; err.Error() != want {
+	if want := "get request on endpoint StopMonitoring fails"; err.Error() != want {
 		t.Errorf("Fetch() error = %q, want %q", err, want)
 	}
 	if !reflect.DeepEqual(got, departures.Board{}) {

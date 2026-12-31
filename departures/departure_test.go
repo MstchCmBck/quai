@@ -63,7 +63,7 @@ func TestDepartureStringCharacterizationZeroTimes(t *testing.T) {
 		Platform:    "4",
 		Status:      UnknownStatus,
 	}).String()
-	want := "--:--:-- ❔ - 🚉 4 - 🚆"
+	want := "--:--:-- ✅ - 🚉 4 - 🚆"
 	if got != want {
 		t.Errorf("departure.String() = %q, want %q", got, want)
 	}
@@ -123,7 +123,7 @@ func TestDepartureStringCompactFormat(t *testing.T) {
 				Status:              UnknownStatus,
 				ExpectedArrivalTime: aimedArrival.Add(10 * time.Minute),
 			},
-			want: "09:10:00 ❔",
+			want: "09:10:00 ✅",
 		},
 	}
 
