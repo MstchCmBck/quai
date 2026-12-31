@@ -18,22 +18,53 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func TestDeparturesCmdProperties(t *testing.T) {
-	if departCmd.Use != "depart <station>" {
-		t.Errorf("departCmd.Use = %q, want %q", departCmd.Use, "depart <station>")
+func TestDepartCommandDefinition(t *testing.T) {
+	if got, want := departCmd.Use, "depart <station>"; got != want {
+		t.Errorf("departCmd.Use = %q, want %q", got, want)
+	}
+	for _, name := range []string{"provider", "station", "line", "direction"} {
+		if departCmd.Flags().Lookup(name) != nil {
+			t.Errorf("departCmd registers a --%s flag, want it removed", name)
+		}
+	}
+	if err := departCmd.Args(departCmd, nil); err == nil {
+		t.Error("Args(nil) error = nil, want an argument count error")
+	}
+	if err := departCmd.Args(departCmd, []string{"Central"}); err != nil {
+		t.Errorf("Args([Central]) error = %v, want nil", err)
+	}
+	if err := departCmd.Args(departCmd, []string{"Central", "extra"}); err == nil {
+		t.Error("Args([Central extra]) error = nil, want an argument count error")
 	}
 }
 
-func TestDeparturesRunERequiresStation(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-
-	stdout, _, err := executeDeparturesRunEForTest(t)
-	if err == nil {
-		t.Fatal("RunE() error = nil, want missing station error")
+func TestDeparturesRunERejectsInvalidStationArgs(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{name: "missing", want: "accepts 1 arg(s), received 0"},
+		{name: "extra", args: []string{"Central", "extra"}, want: "accepts 1 arg(s), received 2"},
+		{name: "empty", args: []string{""}, want: "station cannot be empty"},
+		{name: "blank", args: []string{"  "}, want: "station cannot be empty"},
 	}
-	if stdout != "" {
-		t.Errorf("RunE() stdout = %q, want empty", stdout)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("XDG_CACHE_HOME", t.TempDir())
+
+			stdout, _, err := executeDeparturesRunEForTest(t, tt.args...)
+			if err == nil {
+				t.Fatal("RunE() error = nil, want an invalid station argument error")
+			}
+			if err.Error() != tt.want {
+				t.Errorf("RunE() error = %q, want %q", err, tt.want)
+			}
+			if stdout != "" {
+				t.Errorf("RunE() stdout = %q, want empty", stdout)
+			}
+		})
 	}
 }
 
@@ -214,6 +245,55 @@ func TestDeparturesRunEUsesActiveProviderKey(t *testing.T) {
 	}
 }
 
+func TestDeparturesRunEForwardsStationArgument(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+
+	name := newCommandTestProviderName("testcmd-forward")
+	provider := &stationRecordingProvider{
+		name:    name,
+		station: departures.Station{ID: "chatelet", Name: "Châtelet"},
+	}
+	departures.Register(name, func(departures.Settings) (departures.Provider, error) {
+		return provider, nil
+	})
+
+	writeDeparturesConfigForTest(t, home, fmt.Sprintf("provider = %q\n\n[providers.%s]\napi_key = \"test-api-key\"\n", name, name))
+
+	stdout, stderr, err := executeDeparturesRunEForTest(t, "Châtelet")
+	if err != nil {
+		t.Fatalf("RunE() error = %v", err)
+	}
+	if got, want := provider.receivedName, "Châtelet"; got != want {
+		t.Errorf("FindStation() name = %q, want %q", got, want)
+	}
+	want := "Next departures from station Châtelet:\n\nNo departures\n"
+	if stdout != want {
+		t.Errorf("RunE() stdout = %q, want %q", stdout, want)
+	}
+	if stderr != "" {
+		t.Errorf("RunE() stderr = %q, want empty", stderr)
+	}
+}
+
+type stationRecordingProvider struct {
+	name         string
+	station      departures.Station
+	receivedName string
+}
+
+func (p *stationRecordingProvider) Name() string { return p.name }
+
+func (p *stationRecordingProvider) FindStation(_ context.Context, name string) (departures.Station, error) {
+	p.receivedName = name
+	return p.station, nil
+}
+
+func (p *stationRecordingProvider) Departures(context.Context, departures.Station) ([]departures.Departure, error) {
+	return nil, nil
+}
+
 type keylessDeparturesTestProvider struct {
 	name       string
 	station    departures.Station
@@ -292,6 +372,7 @@ func executeDeparturesRunEForTest(t *testing.T, args ...string) (string, string,
 	var stdout, stderr bytes.Buffer
 	command := &cobra.Command{
 		Use:           departCmd.Use,
+		Args:          departCmd.Args,
 		RunE:          departCmd.RunE,
 		SilenceErrors: true,
 		SilenceUsage:  true,

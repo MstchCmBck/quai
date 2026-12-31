@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/MstchCmBck/quai/config"
 	"github.com/MstchCmBck/quai/departures"
@@ -11,14 +12,12 @@ import (
 
 var departCmd = &cobra.Command{
 	Use:   "depart <station>",
-	Short: "Show next departures for a station and direction",
-	Long:  `Query real-time next departures for a specific departure station and direction in the Île-de-France network.`,
+	Short: "Show next departures for a station",
+	Long:  `Query real-time next departures for a station in the Île-de-France network.`,
+	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if len(args) == 0 {
-			return fmt.Errorf("station cannot be empty")
-		}
 		station := args[0]
-		if station == "" {
+		if strings.TrimSpace(station) == "" {
 			return fmt.Errorf("station cannot be empty")
 		}
 
