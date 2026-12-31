@@ -30,23 +30,24 @@ func filterUsableArrets(arrets []arretJSON) []arretJSON {
 }
 
 // warmupStations loads the raw arrets dataset into the in-memory station
-// referential, using the stations.json cache first and fetching fresh data via
-// ctx when no usable cached rows remain.
-func (p *provider) warmupStations(ctx context.Context) error {
+// referential, using the stations cache first and fetching fresh data via ctx
+// when no usable cached rows remain. It returns fetched raw rows for the caller
+// to commit, or nil when the existing cache was usable.
+func (p *provider) warmupStations(ctx context.Context) ([]arretJSON, error) {
 	stationCache := cache.New[arretJSON](p.dir)
 
-	// Try to retrieve []arretJSON from stations.json file first.
+	// Try to retrieve []arretJSON from the stations cache first.
 	arrets, err := stationCache.Load("stations")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	arrets = filterUsableArrets(arrets)
 	if len(arrets) != 0 {
 		p.arrets = arrets
-		return nil
+		return nil, nil
 	}
 
-	// Otherwise, we recreate stations.json from the raw arrets dataset.
+	// Otherwise, we recreate the stations cache from the raw arrets dataset.
 	requesturl, err := url.JoinPath(
 		"https://data.iledefrance-mobilites.fr/api/explore/v2.1/",
 		"catalog/datasets",
@@ -54,7 +55,7 @@ func (p *provider) warmupStations(ctx context.Context) error {
 		"exports",
 		"json")
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	fetchedArrets, err := fetchDataset[arretJSON](
@@ -62,11 +63,11 @@ func (p *provider) warmupStations(ctx context.Context) error {
 		p.client,
 		requesturl)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	p.arrets = filterUsableArrets(fetchedArrets)
-	return stationCache.Save(fetchedArrets, "stations")
+	return fetchedArrets, nil
 }
 
 // findStation looks up name in the in-memory station referential and returns

@@ -100,8 +100,12 @@ func TestWarmupStationsFromCache(t *testing.T) {
 	requestCount := 0
 	failHTTPRequestsForTest(p, &requestCount)
 
-	if err := p.warmupStations(context.Background()); err != nil {
+	pending, err := p.warmupStations(context.Background())
+	if err != nil {
 		t.Fatalf("warmupStations() error = %v", err)
+	}
+	if pending != nil {
+		t.Errorf("warmupStations() pending = %#v, want nil for usable cache", pending)
 	}
 	want := []arretJSON{
 		{StopPointRef: "stop-1", Name: "Central", Type: "stop_area", Town: "Paris", StopAreaRef: "area-1"},
@@ -123,9 +127,12 @@ func TestWarmupStationsRejectsMalformedCache(t *testing.T) {
 	requestCount := 0
 	failHTTPRequestsForTest(p, &requestCount)
 
-	err := p.warmupStations(context.Background())
+	pending, err := p.warmupStations(context.Background())
 	if err == nil {
 		t.Fatal("warmupStations() error = nil, want malformed cache error")
+	}
+	if pending != nil {
+		t.Errorf("warmupStations() pending = %#v, want nil on error", pending)
 	}
 	wantErr := `unexpected EOF within "/0/arrid"`
 	if !strings.Contains(err.Error(), wantErr) {
@@ -149,17 +156,23 @@ func TestWarmupStationsRejectsLegacyDerivedCache(t *testing.T) {
 	requestCount := 0
 	swapHTTPClientForTest(p, characterizationRoundTripFunc(func(r *http.Request) (*http.Response, error) {
 		requestCount++
-		if r.URL.Path != characterizationArretsPath {
+		var body string
+		switch r.URL.Path {
+		case characterizationArretsPath:
+			body = fetched
+		case characterizationLinesPath:
+			body = characterizationLinesFixture
+		default:
 			return nil, fmt.Errorf("unexpected request path %q", r.URL.Path)
 		}
-		return characterizationHTTPResponse(http.StatusOK, fetched), nil
+		return characterizationHTTPResponse(http.StatusOK, body), nil
 	}))
 
-	if err := p.warmupStations(context.Background()); err != nil {
-		t.Fatalf("warmupStations() error = %v", err)
+	if err := p.Warmup(context.Background()); err != nil {
+		t.Fatalf("Warmup() error = %v", err)
 	}
-	if requestCount != 1 {
-		t.Errorf("request count = %d, want 1", requestCount)
+	if requestCount != 2 {
+		t.Errorf("request count = %d, want 2", requestCount)
 	}
 	wantArrets := []arretJSON{
 		{StopPointRef: "stop-1", Name: "Central", Type: "stop_area", Town: "Paris", StopAreaRef: "area-1"},
@@ -179,6 +192,12 @@ func TestWarmupStationsRejectsLegacyDerivedCache(t *testing.T) {
 	if !reflect.DeepEqual(cached, wantCached) {
 		t.Errorf("stations cache = %#v, want raw fetched rows %#v", cached, wantCached)
 	}
+	generation := readCacheGenerationForTest(t, p.dir)
+	assertCacheDirectoryEntriesForTest(t, p.dir,
+		"index.json",
+		"lines."+generation+".json",
+		"stations."+generation+".json",
+	)
 }
 
 func TestWarmupStationsFiltersUnusableArrets(t *testing.T) {
@@ -192,8 +211,12 @@ func TestWarmupStationsFiltersUnusableArrets(t *testing.T) {
 	requestCount := 0
 	failHTTPRequestsForTest(p, &requestCount)
 
-	if err := p.warmupStations(context.Background()); err != nil {
+	pending, err := p.warmupStations(context.Background())
+	if err != nil {
 		t.Fatalf("warmupStations() error = %v", err)
+	}
+	if pending != nil {
+		t.Errorf("warmupStations() pending = %#v, want nil for usable cache", pending)
 	}
 	want := []arretJSON{
 		{StopPointRef: "stop-1", Name: "Central", Type: "stop_area", Town: "Paris", StopAreaRef: "area-1"},

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MstchCmBck/quai/cache"
 	"github.com/MstchCmBck/quai/departures"
 )
 
@@ -96,6 +97,7 @@ func TestFindStationLoadsReferentialsLazily(t *testing.T) {
 	if requestCount != 0 {
 		t.Errorf("request count = %d, want 0", requestCount)
 	}
+	assertCacheDirectoryEntriesForTest(t, p.dir, "lines.json", "stations.json")
 }
 
 func TestFindStationNotFound(t *testing.T) {
@@ -159,6 +161,127 @@ func TestWarmupRetriesAfterErrorAndMemoisesSuccess(t *testing.T) {
 	wantRequestPaths := []string{arretsPath, linesPath, linesPath}
 	if !reflect.DeepEqual(requestPaths, wantRequestPaths) {
 		t.Errorf("request paths = %#v, want %#v", requestPaths, wantRequestPaths)
+	}
+}
+
+func TestWarmupLineFailureKeepsStationsInOneGeneration(t *testing.T) {
+	p := newTestProvider(t)
+	failLines := true
+	var requestPaths []string
+	swapHTTPClientForTest(p, characterizationRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		requestPaths = append(requestPaths, r.URL.Path)
+		var body string
+		switch r.URL.Path {
+		case characterizationArretsPath:
+			body = characterizationArretsFixture
+		case characterizationLinesPath:
+			if failLines {
+				return characterizationHTTPResponse(http.StatusInternalServerError, characterizationLinesFixture), nil
+			}
+			body = characterizationLinesFixture
+		default:
+			return nil, fmt.Errorf("unexpected request path %q", r.URL.Path)
+		}
+		return characterizationHTTPResponse(http.StatusOK, body), nil
+	}))
+
+	err := p.Warmup(context.Background())
+	if err == nil || err.Error() != "unexpected HTTP status: 500" {
+		t.Fatalf("Warmup() error = %v, want unexpected HTTP status: 500", err)
+	}
+	if p.warm {
+		t.Fatal("warm = true after failed Warmup(), want false")
+	}
+	failedGeneration := readCacheGenerationForTest(t, p.dir)
+	assertCacheDirectoryEntriesForTest(t, p.dir,
+		"index.json",
+		"stations."+failedGeneration+".json",
+	)
+	cachedStations, err := cache.New[arretJSON](p.dir).Load("stations")
+	if err != nil {
+		t.Fatalf("load stations after line failure: %v", err)
+	}
+	if !reflect.DeepEqual(cachedStations, p.arrets) {
+		t.Errorf("stations after line failure = %#v, want %#v", cachedStations, p.arrets)
+	}
+	cachedLines, err := cache.New[lineJSON](p.dir).Load("lines")
+	if err != nil {
+		t.Fatalf("load lines after line failure: %v", err)
+	}
+	if cachedLines != nil {
+		t.Errorf("lines after line failure = %#v, want no lines entry", cachedLines)
+	}
+
+	failLines = false
+	if err := p.Warmup(context.Background()); err != nil {
+		t.Fatalf("retry Warmup() error = %v", err)
+	}
+	if !p.warm {
+		t.Fatal("warm = false after successful retry, want true")
+	}
+	retryGeneration := readCacheGenerationForTest(t, p.dir)
+	assertCacheDirectoryEntriesForTest(t, p.dir,
+		"index.json",
+		"lines."+retryGeneration+".json",
+		"stations."+retryGeneration+".json",
+	)
+	cachedStations, err = cache.New[arretJSON](p.dir).Load("stations")
+	if err != nil {
+		t.Fatalf("load stations after retry: %v", err)
+	}
+	if !reflect.DeepEqual(cachedStations, p.arrets) {
+		t.Errorf("stations after retry = %#v, want %#v", cachedStations, p.arrets)
+	}
+	cachedLines, err = cache.New[lineJSON](p.dir).Load("lines")
+	if err != nil {
+		t.Fatalf("load lines after retry: %v", err)
+	}
+	if !reflect.DeepEqual(cachedLines, p.lines) {
+		t.Errorf("lines after retry = %#v, want %#v", cachedLines, p.lines)
+	}
+	wantRequestPaths := []string{characterizationArretsPath, characterizationLinesPath, characterizationLinesPath}
+	if !reflect.DeepEqual(requestPaths, wantRequestPaths) {
+		t.Errorf("request paths = %#v, want %#v", requestPaths, wantRequestPaths)
+	}
+}
+
+func TestWarmupCommitsBothReferentialsInOneGeneration(t *testing.T) {
+	p := newTestProvider(t)
+	swapHTTPClientForTest(p, characterizationRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		var body string
+		switch r.URL.Path {
+		case characterizationArretsPath:
+			body = characterizationArretsFixture
+		case characterizationLinesPath:
+			body = characterizationLinesFixture
+		default:
+			return nil, fmt.Errorf("unexpected request path %q", r.URL.Path)
+		}
+		return characterizationHTTPResponse(http.StatusOK, body), nil
+	}))
+
+	if err := p.Warmup(context.Background()); err != nil {
+		t.Fatalf("Warmup() error = %v", err)
+	}
+	generation := readCacheGenerationForTest(t, p.dir)
+	assertCacheDirectoryEntriesForTest(t, p.dir,
+		"index.json",
+		"lines."+generation+".json",
+		"stations."+generation+".json",
+	)
+	cachedStations, err := cache.New[arretJSON](p.dir).Load("stations")
+	if err != nil {
+		t.Fatalf("load stations: %v", err)
+	}
+	if !reflect.DeepEqual(cachedStations, p.arrets) {
+		t.Errorf("stations cache = %#v, want %#v", cachedStations, p.arrets)
+	}
+	cachedLines, err := cache.New[lineJSON](p.dir).Load("lines")
+	if err != nil {
+		t.Fatalf("load lines: %v", err)
+	}
+	if !reflect.DeepEqual(cachedLines, p.lines) {
+		t.Errorf("lines cache = %#v, want %#v", cachedLines, p.lines)
 	}
 }
 

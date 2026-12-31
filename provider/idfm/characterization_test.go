@@ -2,6 +2,7 @@ package idfm
 
 import (
 	"context"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"net/http"
@@ -169,6 +170,39 @@ func seedCharacterizationBoardCaches(t *testing.T, p *provider) {
 	t.Helper()
 	writeStationCacheForTest(t, p.dir, characterizationStationsCacheFixture)
 	writeLineCacheForTest(t, p.dir, characterizationBoardLinesCacheFixture)
+}
+
+func readCacheGenerationForTest(t *testing.T, dir string) string {
+	t.Helper()
+	contents, err := os.ReadFile(filepath.Join(dir, "index.json"))
+	if err != nil {
+		t.Fatalf("read cache index: %v", err)
+	}
+	var index struct {
+		Generation string `json:"generation"`
+	}
+	if err := json.Unmarshal(contents, &index); err != nil {
+		t.Fatalf("decode cache index: %v", err)
+	}
+	if index.Generation == "" {
+		t.Fatal("cache index generation is empty")
+	}
+	return index.Generation
+}
+
+func assertCacheDirectoryEntriesForTest(t *testing.T, dir string, want ...string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read cache directory: %v", err)
+	}
+	got := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		got = append(got, entry.Name())
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("cache directory entries = %#v, want %#v", got, want)
+	}
 }
 
 func TestStopMonitoringCharacterizationWireFormat(t *testing.T) {
@@ -372,7 +406,12 @@ func TestWarmupCharacterizationColdCacheDatasets(t *testing.T) {
 			t.Errorf("cache entry %q is not a regular file", entry.Name())
 		}
 	}
-	wantCacheFiles := []string{"lines.json", "stations.json"}
+	generation := readCacheGenerationForTest(t, cacheDir)
+	wantCacheFiles := []string{
+		"index.json",
+		"lines." + generation + ".json",
+		"stations." + generation + ".json",
+	}
 	if !reflect.DeepEqual(cacheFiles, wantCacheFiles) {
 		t.Errorf("cache files = %#v, want %#v", cacheFiles, wantCacheFiles)
 	}

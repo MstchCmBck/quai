@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/MstchCmBck/quai/cache"
 	"github.com/MstchCmBck/quai/departures"
 )
 
@@ -62,11 +63,28 @@ func (p *provider) ensureReferentials(ctx context.Context) error {
 	if p.warm {
 		return nil
 	}
-	if err := p.warmupStations(ctx); err != nil {
+	stations, err := p.warmupStations(ctx)
+	if err != nil {
 		return err
 	}
-	if err := p.warmupLines(ctx); err != nil {
-		return err
+	lines, linesErr := p.warmupLines(ctx)
+
+	entries := make([]cache.Entry, 0, 2)
+	if stations != nil {
+		entries = append(entries, cache.Entry{Name: "stations", Content: stations})
+	}
+	if lines != nil {
+		entries = append(entries, cache.Entry{Name: "lines", Content: lines})
+	}
+	if len(entries) != 0 {
+		// Commit fetched stations even when lines fail, preserving the previous
+		// write order; a retry carries them into the generation with lines.
+		if err := cache.Commit(p.dir, entries...); err != nil {
+			return err
+		}
+	}
+	if linesErr != nil {
+		return linesErr
 	}
 	p.warm = true
 	return nil
