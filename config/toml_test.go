@@ -97,6 +97,78 @@ api_key = "nested-key"
 	}
 }
 
+func TestTOMLMarshalerLegacyAPIKeyDoesNotOverrideEmptyNestedKey(t *testing.T) {
+	contents := `api_key = "legacy-key"
+provider = "idfm"
+
+[providers.idfm]
+api_key = ""
+`
+	got, err := (TOMLMarshaler{}).Unmarshal([]byte(contents))
+	if err != nil {
+		t.Fatalf("Unmarshal() error = %v", err)
+	}
+	provider, ok := got.Providers["idfm"]
+	if !ok {
+		t.Fatal("Providers[idfm] is absent, want an explicitly empty nested key")
+	}
+	if provider.APIKey != "" {
+		t.Errorf("APIKey(idfm) = %q, want empty", provider.APIKey)
+	}
+}
+
+func TestTOMLMarshalerLegacyAPIKeySaveRoundTrip(t *testing.T) {
+	legacy := `api_key = "legacy-key"
+provider = "idfm"
+
+[providers.smmag]
+api_key = "other-key"
+
+[[trips]]
+alias = "morning work"
+start_station = "Gare de Lyon"
+direction = "Melun"
+`
+	want := &Config{
+		Provider: "idfm",
+		Providers: map[string]ProviderConfig{
+			"idfm":  {APIKey: "legacy-key"},
+			"smmag": {APIKey: "other-key"},
+		},
+		Trips: []Trip{
+			{Alias: "morning work", StartStation: "Gare de Lyon", Direction: "Melun"},
+		},
+	}
+	marshaler := TOMLMarshaler{}
+	got, err := marshaler.Unmarshal([]byte(legacy))
+	if err != nil {
+		t.Fatalf("Unmarshal() error = %v", err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Unmarshal() = %#v, want %#v", got, want)
+	}
+
+	saved, err := marshaler.Marshal(got)
+	if err != nil {
+		t.Fatalf("Marshal() error = %v", err)
+	}
+	text := string(saved)
+	topLevel, _, _ := strings.Cut(text, "[")
+	if strings.Contains(topLevel, "api_key") {
+		t.Errorf("Marshal() wrote legacy top-level api_key: %q", text)
+	}
+	if !strings.Contains(text, "[providers.idfm]") {
+		t.Errorf("Marshal() contents = %q, want [providers.idfm]", text)
+	}
+	roundTrip, err := marshaler.Unmarshal(saved)
+	if err != nil {
+		t.Fatalf("Unmarshal(Marshal()) error = %v", err)
+	}
+	if !reflect.DeepEqual(roundTrip, want) {
+		t.Errorf("Unmarshal(Marshal()) = %#v, want %#v", roundTrip, want)
+	}
+}
+
 func TestTOMLMarshalerAbsentProvider(t *testing.T) {
 	got, err := (TOMLMarshaler{}).Unmarshal([]byte("[providers.idfm]\napi_key = \"test-api-key\"\n"))
 	if err != nil {

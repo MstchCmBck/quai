@@ -81,7 +81,7 @@ func (TOMLMarshaler) Unmarshal(contents []byte) (*Config, error) {
 		if provider == "" {
 			provider = "idfm"
 		}
-		if cfg.Providers[provider].APIKey == "" {
+		if _, ok := tomlCfg.Providers[provider]; !ok {
 			if cfg.Providers == nil {
 				cfg.Providers = make(map[string]ProviderConfig)
 			}

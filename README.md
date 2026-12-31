@@ -58,7 +58,7 @@ provider = "idfm"
 api_key = "your-idfm-key"
 ```
 
-Each provider has its own `[providers.<name>]` table, so keys stay separate.
+Each provider has its own `[providers.<name>]` table, so keys stay separate. A legacy top-level `api_key` is read for the active provider (or `idfm` by default) only when that provider has no `[providers.<name>]` table—a present table wins even if its `api_key` is empty—and is rewritten into `[providers.<name>]` on the next save.
 
 ## Providers
 
