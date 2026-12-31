@@ -45,7 +45,7 @@ func TestDeparturesRunERequiresAPIKey(t *testing.T) {
 	if err == nil {
 		t.Fatal("RunE() error = nil, want missing API key error")
 	}
-	want := "API key is not configured. Run 'quai init --api-key YOUR_API_KEY' first"
+	want := "API key is not configured. Run 'quai init idfm --api-key YOUR_API_KEY' first"
 	if err.Error() != want {
 		t.Errorf("RunE() error = %q, want %q", err, want)
 	}
@@ -54,30 +54,11 @@ func TestDeparturesRunERequiresAPIKey(t *testing.T) {
 	}
 }
 
-func TestDeparturesRunERejectsUnknownProviderWithoutConfig(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-
-	stdout, stderr, err := executeDeparturesRunEForTest(t, "--provider", "nope", "Central")
-	if !errors.Is(err, departures.ErrUnknownProvider) {
-		t.Fatalf("RunE() error = %v, want ErrUnknownProvider", err)
-	}
-	if !strings.Contains(err.Error(), "available: idfm") {
-		t.Errorf("RunE() error = %q, want available provider list", err)
-	}
-	if stdout != "" {
-		t.Errorf("RunE() stdout = %q, want empty", stdout)
-	}
-	if stderr != "" {
-		t.Errorf("RunE() stderr = %q, want empty", stderr)
-	}
-}
-
 func TestDeparturesRunERejectsMalformedConfig(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	writeDeparturesConfigForTest(t, home, "api_key = [")
+	writeDeparturesConfigForTest(t, home, "[providers.idfm]\napi_key = [")
 
 	stdout, _, err := executeDeparturesRunEForTest(t, "Central")
 	if err == nil {
@@ -97,7 +78,7 @@ func TestDeparturesRunEPropagatesReferentialError(t *testing.T) {
 	cacheHome := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CACHE_HOME", cacheHome)
-	writeDeparturesConfigForTest(t, home, "api_key = \"test-api-key\"\n")
+	writeDeparturesConfigForTest(t, home, "[providers.idfm]\napi_key = \"test-api-key\"\n")
 	writeDeparturesCacheForTest(t, cacheHome, "stations.json", `[{"arrid":`)
 
 	stdout, _, err := executeDeparturesRunEForTest(t, "Central")
@@ -119,7 +100,7 @@ func TestDeparturesRunEWithCachedReferentials(t *testing.T) {
 	cacheHome := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CACHE_HOME", cacheHome)
-	writeDeparturesConfigForTest(t, home, "api_key = \"test-api-key\"\n")
+	writeDeparturesConfigForTest(t, home, "[providers.idfm]\napi_key = \"test-api-key\"\n")
 	writeDeparturesCacheForTest(t, cacheHome, "stations.json", `[
 	{"arrid":"stop-1","arrname":"Central","arrtype":"stop_area","arrtown":"Paris","zdaid":"area-1"}
 ]`)
@@ -143,13 +124,13 @@ func TestDeparturesRunEWithCachedReferentials(t *testing.T) {
 	assertSingleStopMonitoringRequestForTest(t, *requests)
 }
 
-func TestDeparturesRunERejectsUnknownProvider(t *testing.T) {
+func TestDeparturesRunERejectsUnknownProviderFromConfig(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	writeDeparturesConfigForTest(t, home, "api_key = \"test-api-key\"\n")
+	writeDeparturesConfigForTest(t, home, "provider = \"nope\"\n\n[providers.nope]\napi_key = \"test-api-key\"\n")
 
-	stdout, stderr, err := executeDeparturesRunEForTest(t, "--provider", "nope", "Central")
+	stdout, stderr, err := executeDeparturesRunEForTest(t, "Central")
 	if !errors.Is(err, departures.ErrUnknownProvider) {
 		t.Fatalf("RunE() error = %v, want ErrUnknownProvider", err)
 	}
@@ -165,7 +146,8 @@ func TestDeparturesRunERejectsUnknownProvider(t *testing.T) {
 }
 
 func TestDeparturesRunEWithKeylessProvider(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 
 	name := newCommandTestProviderName("testcmd-keyless")
@@ -187,11 +169,43 @@ func TestDeparturesRunEWithKeylessProvider(t *testing.T) {
 		}, nil
 	})
 
-	stdout, stderr, err := executeDeparturesRunEForTest(t, "--provider", name, "Central")
+	writeDeparturesConfigForTest(t, home, fmt.Sprintf("provider = %q\n", name))
+	stdout, stderr, err := executeDeparturesRunEForTest(t, "Central")
 	if err != nil {
 		t.Fatalf("RunE() error = %v", err)
 	}
 	want := "Next departures from station Central:\n\nLine :\n  🏫 Test Destination ➡️\n    --:--:-- ✅\n"
+	if stdout != want {
+		t.Errorf("RunE() stdout = %q, want %q", stdout, want)
+	}
+	if stderr != "" {
+		t.Errorf("RunE() stderr = %q, want empty", stderr)
+	}
+}
+
+func TestDeparturesRunEUsesActiveProviderKey(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+
+	name := newCommandTestProviderName("testcmd-keyed")
+	departures.Register(name, func(s departures.Settings) (departures.Provider, error) {
+		if s.APIKey != "active-key" {
+			t.Errorf("factory API key = %q, want %q", s.APIKey, "active-key")
+		}
+		return &keylessDeparturesTestProvider{
+			name:    name,
+			station: departures.Station{ID: "central", Name: "Central"},
+		}, nil
+	})
+
+	writeDeparturesConfigForTest(t, home, fmt.Sprintf("provider = %q\n\n[providers.idfm]\napi_key = \"idfm-key\"\n\n[providers.%s]\napi_key = \"active-key\"\n", name, name))
+
+	stdout, stderr, err := executeDeparturesRunEForTest(t, "Central")
+	if err != nil {
+		t.Fatalf("RunE() error = %v", err)
+	}
+	want := "Next departures from station Central:\n\nNo departures\n"
 	if stdout != want {
 		t.Errorf("RunE() stdout = %q, want %q", stdout, want)
 	}
@@ -223,21 +237,14 @@ func TestDeparturesRunESelectsProvider(t *testing.T) {
 	tests := []struct {
 		name   string
 		config string
-		args   []string
 	}{
 		{
 			name:   "configured provider",
-			config: "provider = \"idfm\"\n",
-			args:   []string{"Central"},
+			config: "provider = \"idfm\"\n\n[providers.idfm]\napi_key = \"test-api-key\"\n",
 		},
 		{
-			name: "explicit provider flag",
-			args: []string{"--provider", "idfm", "Central"},
-		},
-		{
-			name:   "blank provider flag uses configuration",
-			config: "provider = \"idfm\"\n",
-			args:   []string{"--provider", "", "Central"},
+			name:   "default provider fallback",
+			config: "[providers.idfm]\napi_key = \"test-api-key\"\n",
 		},
 	}
 	for _, tt := range tests {
@@ -247,11 +254,11 @@ func TestDeparturesRunESelectsProvider(t *testing.T) {
 			cacheHome := t.TempDir()
 			t.Setenv("HOME", home)
 			t.Setenv("XDG_CACHE_HOME", cacheHome)
-			writeDeparturesConfigForTest(t, home, "api_key = \"test-api-key\"\n"+tt.config)
+			writeDeparturesConfigForTest(t, home, tt.config)
 			writeDeparturesReferentialsForTest(t, cacheHome)
 			requests := fakeStopMonitoringTransportForTest(t)
 
-			stdout, stderr, err := executeDeparturesRunEForTest(t, tt.args...)
+			stdout, stderr, err := executeDeparturesRunEForTest(t, "Central")
 			if err != nil {
 				t.Fatalf("RunE() error = %v", err)
 			}
@@ -289,7 +296,6 @@ func executeDeparturesRunEForTest(t *testing.T, args ...string) (string, string,
 		SilenceErrors: true,
 		SilenceUsage:  true,
 	}
-	addProviderFlag(command)
 	command.SetArgs(args)
 	command.SetContext(context.Background())
 	command.SetOut(&stdout)

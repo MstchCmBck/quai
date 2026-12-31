@@ -8,8 +8,11 @@ import (
 
 func TestTOMLMarshalerRoundTrip(t *testing.T) {
 	want := &Config{
-		APIKey:   "test-api-key",
 		Provider: "idfm",
+		Providers: map[string]ProviderConfig{
+			"idfm":  {APIKey: "test-api-key"},
+			"smmag": {APIKey: "other-api-key"},
+		},
 		Trips: []Trip{
 			{Alias: "morning work", StartStation: "Gare de Lyon", Direction: "Melun"},
 			{Alias: "Sunday visit", StartStation: "Châtelet - Les Halles", Direction: "Aéroport CDG 2"},
@@ -30,24 +33,95 @@ func TestTOMLMarshalerRoundTrip(t *testing.T) {
 	}
 }
 
-func TestTOMLMarshalerAbsentProvider(t *testing.T) {
-	marshaler := TOMLMarshaler{}
-	got, err := marshaler.Unmarshal([]byte("api_key = \"test-api-key\"\n"))
+func TestTOMLMarshalerNestedLayout(t *testing.T) {
+	contents, err := (TOMLMarshaler{}).Marshal(&Config{
+		Provider: "idfm",
+		Providers: map[string]ProviderConfig{
+			"idfm": {APIKey: "test-api-key"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Marshal() error = %v", err)
+	}
+	text := string(contents)
+	for _, want := range []string{"provider =", "idfm", "[providers.idfm]", "api_key =", "test-api-key"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("Marshal() contents = %q, want it to contain %q", text, want)
+		}
+	}
+	topLevel, _, _ := strings.Cut(text, "[")
+	if strings.Contains(topLevel, "api_key") {
+		t.Errorf("Marshal() wrote legacy top-level api_key: %q", text)
+	}
+}
+
+func TestTOMLMarshalerMigratesLegacyAPIKeyWithProvider(t *testing.T) {
+	got, err := (TOMLMarshaler{}).Unmarshal([]byte("provider = \"smmag\"\napi_key = \"legacy-key\"\n"))
+	if err != nil {
+		t.Fatalf("Unmarshal() error = %v", err)
+	}
+	if got.Provider != "smmag" {
+		t.Errorf("Provider = %q, want %q", got.Provider, "smmag")
+	}
+	if key := got.APIKey("smmag"); key != "legacy-key" {
+		t.Errorf("APIKey(smmag) = %q, want %q", key, "legacy-key")
+	}
+}
+
+func TestTOMLMarshalerMigratesLegacyAPIKeyWithoutProvider(t *testing.T) {
+	got, err := (TOMLMarshaler{}).Unmarshal([]byte("api_key = \"legacy-key\"\n"))
 	if err != nil {
 		t.Fatalf("Unmarshal() error = %v", err)
 	}
 	if got.Provider != "" {
 		t.Errorf("Provider = %q, want empty", got.Provider)
 	}
+	if key := got.APIKey("idfm"); key != "legacy-key" {
+		t.Errorf("APIKey(idfm) = %q, want %q", key, "legacy-key")
+	}
+}
+
+func TestTOMLMarshalerLegacyAPIKeyDoesNotOverrideNestedKey(t *testing.T) {
+	contents := `api_key = "legacy-key"
+provider = "idfm"
+
+[providers.idfm]
+api_key = "nested-key"
+`
+	got, err := (TOMLMarshaler{}).Unmarshal([]byte(contents))
+	if err != nil {
+		t.Fatalf("Unmarshal() error = %v", err)
+	}
+	if key := got.APIKey("idfm"); key != "nested-key" {
+		t.Errorf("APIKey(idfm) = %q, want %q", key, "nested-key")
+	}
+}
+
+func TestTOMLMarshalerAbsentProvider(t *testing.T) {
+	got, err := (TOMLMarshaler{}).Unmarshal([]byte("[providers.idfm]\napi_key = \"test-api-key\"\n"))
+	if err != nil {
+		t.Fatalf("Unmarshal() error = %v", err)
+	}
+	if got.Provider != "" {
+		t.Errorf("Provider = %q, want empty", got.Provider)
+	}
+	if key := got.APIKey("idfm"); key != "test-api-key" {
+		t.Errorf("APIKey(idfm) = %q, want %q", key, "test-api-key")
+	}
 }
 
 func TestTOMLMarshalerOmitsEmptyProvider(t *testing.T) {
-	contents, err := (TOMLMarshaler{}).Marshal(&Config{APIKey: "test-api-key"})
+	contents, err := (TOMLMarshaler{}).Marshal(&Config{
+		Providers: map[string]ProviderConfig{
+			"idfm": {APIKey: "test-api-key"},
+		},
+	})
 	if err != nil {
 		t.Fatalf("Marshal() error = %v", err)
 	}
-	if strings.Contains(string(contents), "provider") {
-		t.Errorf("Marshal() contents = %q, want no provider key", contents)
+	topLevel, _, _ := strings.Cut(string(contents), "[")
+	if strings.Contains(topLevel, "provider =") {
+		t.Errorf("Marshal() contents = %q, want no top-level provider key", contents)
 	}
 }
 

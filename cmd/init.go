@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/MstchCmBck/quai/config"
 	"github.com/MstchCmBck/quai/departures"
@@ -11,32 +12,25 @@ import (
 var apiKey string
 
 var initCmd = &cobra.Command{
-	Use:   "init",
+	Use:   "init <provider>",
 	Short: "Initialize quai configuration and warm the selected provider",
-	Long:  `Initialize quai by providing your API key. The key is stored locally in ~/.config/quai/config.toml. The selected provider's station and line referentials are cached below os.UserCacheDir()/quai/<provider>/.`,
+	Long:  `Initialize quai by storing your API key for a provider in ~/.config/quai/config.toml and downloading the data that provider needs.`,
+	Args: func(cmd *cobra.Command, args []string) error {
+		if len(args) == 0 || strings.TrimSpace(args[0]) == "" {
+			return config.ErrProviderRequired
+		}
+		if len(args) > 1 {
+			return fmt.Errorf("accepts 1 arg(s), received %d", len(args))
+		}
+		return nil
+	},
 	RunE: func(cmd *cobra.Command, args []string) error {
+		provider := strings.TrimSpace(args[0])
 		if apiKey == "" {
 			return fmt.Errorf("API key is required. Use --api-key flag")
 		}
 
-		store := config.NewFileStore(config.TOMLMarshaler{})
-		configPath, err := store.Path()
-		if err != nil {
-			return fmt.Errorf("failed to resolve config path: %w", err)
-		}
-
-		if err := config.NewWithStore(store).SetApi(apiKey); err != nil {
-			return fmt.Errorf("failed to store API key: %w", err)
-		}
-
-		cfg, err := config.New(config.TOMLMarshaler{}).Load()
-		if err != nil {
-			return fmt.Errorf("failed to load config: %w", err)
-		}
-
-		fmt.Fprintf(cmd.OutOrStdout(), "Successfully initialized quai! Configuration saved to %s\n", configPath)
-
-		p, err := departures.Open(resolveProviderName(cmd, cfg), departures.Settings{APIKey: cfg.APIKey})
+		p, err := departures.Open(provider, departures.Settings{APIKey: apiKey})
 		if err != nil {
 			return err
 		}
@@ -44,6 +38,18 @@ var initCmd = &cobra.Command{
 		if !ok {
 			return fmt.Errorf("provider %q does not support warmup", p.Name())
 		}
+
+		store := config.NewFileStore(config.TOMLMarshaler{})
+		configPath, err := store.Path()
+		if err != nil {
+			return fmt.Errorf("failed to resolve config path: %w", err)
+		}
+		if err := config.NewWithStore(store).SetApi(provider, apiKey); err != nil {
+			return fmt.Errorf("failed to store API key: %w", err)
+		}
+
+		fmt.Fprintf(cmd.OutOrStdout(), "Successfully initialized quai! Configuration saved to %s\n", configPath)
+
 		if err := warmup.Warmup(cmd.Context()); err != nil {
 			return err
 		}
@@ -56,7 +62,6 @@ var initCmd = &cobra.Command{
 
 func init() {
 	initCmd.Flags().StringVar(&apiKey, "api-key", "", "Île-de-France Mobilités API key")
-	addProviderFlag(initCmd)
 	_ = initCmd.MarkFlagRequired("api-key")
 	rootCmd.AddCommand(initCmd)
 }

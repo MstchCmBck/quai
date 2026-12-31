@@ -26,12 +26,13 @@ var departCmd = &cobra.Command{
 		if err != nil {
 			return fmt.Errorf("failed to load API key: %w", err)
 		}
+		provider := resolveProviderName(cfg)
 		p, err := departures.Open(
-			resolveProviderName(cmd, cfg),
-			departures.Settings{APIKey: cfg.APIKey})
+			provider,
+			departures.Settings{APIKey: cfg.APIKey(provider)})
 		if err != nil {
 			if errors.Is(err, departures.ErrMissingAPIKey) {
-				return fmt.Errorf("API key is not configured. Run 'quai init --api-key YOUR_API_KEY' first")
+				return fmt.Errorf("API key is not configured. Run 'quai init %s --api-key YOUR_API_KEY' first", provider)
 			}
 			return err
 		}

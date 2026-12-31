@@ -39,14 +39,14 @@ func (q *QuaiConfig) Save(cfg *Config) error {
 	return q.store.Save(cfg)
 }
 
-// GetApi returns the currently persisted API key.
-func (q *QuaiConfig) GetApi() (string, error) {
+// GetApi returns the persisted API key for provider.
+func (q *QuaiConfig) GetApi(provider string) (string, error) {
 	cfg, err := q.Load()
 	if err != nil {
 		return "", err
 	}
 
-	return cfg.APIKey, nil
+	return cfg.APIKey(provider), nil
 }
 
 // GetProvider returns the currently persisted provider name.
@@ -59,14 +59,23 @@ func (q *QuaiConfig) GetProvider() (string, error) {
 	return cfg.Provider, nil
 }
 
-// SetApi updates and immediately persists the API key.
-func (q *QuaiConfig) SetApi(apiKey string) error {
+// SetApi updates the provider's API key, makes it active, and persists the config.
+func (q *QuaiConfig) SetApi(provider, apiKey string) error {
+	provider = strings.TrimSpace(provider)
+	if provider == "" {
+		return ErrProviderRequired
+	}
+
 	cfg, err := q.Load()
 	if err != nil {
 		return err
 	}
 
-	cfg.APIKey = apiKey
+	if cfg.Providers == nil {
+		cfg.Providers = make(map[string]ProviderConfig)
+	}
+	cfg.Providers[provider] = ProviderConfig{APIKey: apiKey}
+	cfg.Provider = provider
 	return q.Save(cfg)
 }
 
